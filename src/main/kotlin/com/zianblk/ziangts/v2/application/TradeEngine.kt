@@ -88,7 +88,9 @@ class TradeEngine(
             return@mutate TradeResult.Quarantined(ticket.operationId, "pokemon removal outcome uncertain")
         }
         when (removed) {
-            PokemonMutation.Applied -> journal.stage(ticket, TradeStage.POKEMON_REMOVED)
+            PokemonMutation.Applied -> stageAfterEffect(ticket, TradeStage.POKEMON_REMOVED)?.let {
+                return@mutate dumpAndQuarantine(ticket, offer, null, TradeStage.POKEMON_REMOVED, it, "journal persistence failed after pokemon removal")
+            }
             is PokemonMutation.Rejected -> {
                 // Rejected means the adapter knows removal did not happen.
                 journal.abort(ticket, "pokemon removal rejected with no external side effect: ${removed.reason}")
@@ -208,7 +210,9 @@ class TradeEngine(
         }
         when (delivered) {
             PokemonMutation.Applied -> {
-                journal.stage(ticket, TradeStage.POKEMON_DELIVERED)
+                stageAfterEffect(ticket, TradeStage.POKEMON_DELIVERED)?.let {
+                    return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.POKEMON_DELIVERED, it, "journal persistence failed after pokemon delivery (already delivered; verify before restoring)")
+                }
                 faultHook(TradeStage.POKEMON_DELIVERED)
             }
             is PokemonMutation.Rejected -> {
@@ -257,7 +261,9 @@ class TradeEngine(
             return@mutate TradeResult.Quarantined(ticket.operationId, "seller proceeds persistence failed")
         }
 
-        journal.stage(ticket, TradeStage.PROCEEDS_CREDITED)
+        stageAfterEffect(ticket, TradeStage.PROCEEDS_CREDITED)?.let {
+            return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.PROCEEDS_CREDITED, it, "journal persistence failed after proceeds credit (pokemon already delivered)")
+        }
         faultHook(TradeStage.PROCEEDS_CREDITED)
 
         try {
@@ -278,9 +284,13 @@ class TradeEngine(
             return@mutate TradeResult.Quarantined(ticket.operationId, "history persistence failed")
         }
 
-        journal.stage(ticket, TradeStage.HISTORY_APPENDED)
+        stageAfterEffect(ticket, TradeStage.HISTORY_APPENDED)?.let {
+            return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.HISTORY_APPENDED, it, "journal persistence failed after history append (trade already complete)")
+        }
         faultHook(TradeStage.HISTORY_APPENDED)
-        journal.stage(ticket, TradeStage.RUNTIME_COMPLETE)
+        stageAfterEffect(ticket, TradeStage.RUNTIME_COMPLETE)?.let {
+            return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.RUNTIME_COMPLETE, it, "journal persistence failed at runtime-complete (trade already complete)")
+        }
         journal.complete(ticket)
         TradeResult.Success(reserved)
     }
@@ -321,9 +331,9 @@ class TradeEngine(
             journal.quarantine(ticket, "proceeds reservation failed: ${error.javaClass.simpleName}")
             return@mutateClaim ClaimResult.Quarantined(ticket.operationId, "proceeds reservation failed")
         }
-        journal.stage(ticket, TradeStage.PROCEEDS_RESERVED)
+        stageAfterEffect(ticket, TradeStage.PROCEEDS_RESERVED)?.let { return@mutateClaim claimJournalFailure(ticket, ownerId, key, payable, it, TradeStage.PROCEEDS_RESERVED) }
         faultHook(TradeStage.PROCEEDS_RESERVED)
-        journal.stage(ticket, TradeStage.BEFORE_PAYMENT)
+        stageAfterEffect(ticket, TradeStage.BEFORE_PAYMENT)?.let { return@mutateClaim claimJournalFailure(ticket, ownerId, key, payable, it, TradeStage.BEFORE_PAYMENT) }
 
         val deposited = try {
             economy.deposit(ticket.operationId, ownerId, key.currency, payable)
@@ -333,9 +343,9 @@ class TradeEngine(
         }
         return@mutateClaim when (deposited) {
             EconomyResult.Applied -> {
-                journal.stage(ticket, TradeStage.PAYMENT_APPLIED)
+                stageAfterEffect(ticket, TradeStage.PAYMENT_APPLIED)?.let { return@mutateClaim claimJournalFailure(ticket, ownerId, key, payable, it, TradeStage.PAYMENT_APPLIED) }
                 faultHook(TradeStage.PAYMENT_APPLIED)
-                journal.stage(ticket, TradeStage.RUNTIME_COMPLETE)
+                stageAfterEffect(ticket, TradeStage.RUNTIME_COMPLETE)?.let { return@mutateClaim claimJournalFailure(ticket, ownerId, key, payable, it, TradeStage.RUNTIME_COMPLETE) }
                 journal.complete(ticket)
                 ClaimResult.Success(payable, key)
             }
@@ -387,8 +397,12 @@ class TradeEngine(
         }
         when (delivered) {
             PokemonMutation.Applied -> {
-                journal.stage(ticket, TradeStage.POKEMON_DELIVERED)
-                journal.stage(ticket, TradeStage.RUNTIME_COMPLETE)
+                stageAfterEffect(ticket, TradeStage.POKEMON_DELIVERED)?.let {
+                    return@mutate dumpAndQuarantine(ticket, removed, null, TradeStage.POKEMON_DELIVERED, it, "journal persistence failed after pokemon return (already delivered; verify before restoring)")
+                }
+                stageAfterEffect(ticket, TradeStage.RUNTIME_COMPLETE)?.let {
+                    return@mutate dumpAndQuarantine(ticket, removed, null, TradeStage.RUNTIME_COMPLETE, it, "journal persistence failed at runtime-complete (pokemon already returned)")
+                }
                 journal.complete(ticket)
                 TradeResult.Success(removed)
             }
@@ -418,6 +432,17 @@ class TradeEngine(
         LOG.error("GTS ticket {} could not persist in-transit evidence; nothing was changed", ticket.operationId, error)
         quarantineQuietly(ticket, "in-transit evidence could not be persisted: ${error.javaClass.simpleName}")
         false
+    }
+
+    /** Journal write after an external effect: returns the failure instead of throwing so the caller can dump evidence. */
+    private fun stageAfterEffect(ticket: JournalTicket, stage: TradeStage): Exception? =
+        try { journal.stage(ticket, stage); null } catch (error: Exception) { error }
+
+    private fun claimJournalFailure(ticket: JournalTicket, ownerId: UUID, key: ProceedsKey, amount: Long, cause: Exception, stage: TradeStage): ClaimResult {
+        LOG.error("GTS ticket {} stage {} journal failed during claim of {} {} for {}; evidence needs review",
+            ticket.operationId, stage, amount, key.currency, ownerId, cause)
+        quarantineQuietly(ticket, "claim journal persistence failed at $stage: ${cause.javaClass.simpleName}")
+        return ClaimResult.Quarantined(ticket.operationId, "claim journal persistence failed")
     }
 
     private fun claimEvidence(ticket: JournalTicket, ownerId: UUID, key: ProceedsKey, amount: Long): String =

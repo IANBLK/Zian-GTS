@@ -23,7 +23,7 @@ data class RecoveryRecord(
             "operation" to ticket.operation.name,
             "failedStage" to stage.name,
             // Solo compra: PAYMENT_APPLIED y BEFORE_POKEMON_DELIVERY ocurren tras cobrar; withdraw no tiene comprador.
-            "paymentApplied" to (buyerId != null && (stage == TradeStage.PAYMENT_APPLIED || stage == TradeStage.BEFORE_POKEMON_DELIVERY)),
+            "paymentApplied" to (buyerId != null && stage in PAID_STAGES),
             "offerId" to offer.id.value.toString(),
             "buyerId" to buyerId?.toString(),
             "sellerId" to sellerId.toString(),
@@ -40,6 +40,11 @@ data class RecoveryRecord(
         return GsonBuilder().setPrettyPrinting().disableHtmlEscaping().serializeNulls().create().toJson(data)
     }
 }
+
+private val PAID_STAGES = setOf(
+    TradeStage.PAYMENT_APPLIED, TradeStage.BEFORE_POKEMON_DELIVERY, TradeStage.POKEMON_DELIVERED,
+    TradeStage.PROCEEDS_CREDITED, TradeStage.HISTORY_APPENDED, TradeStage.RUNTIME_COMPLETE
+)
 
 interface RecoveryPort {
     /** Must persist durably or throw. */
