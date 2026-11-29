@@ -308,6 +308,7 @@ object V2MarketNetwork {
     }
 
     private val pageLimiter = PageRateLimiter()
+    private val invalidLog = com.zianblk.ziangts.v2.runtime.LogThrottle()
 
     private fun handlePageRequest(player: ServerPlayer, requestId: Long, request: MarketPageRequest) {
         if (!pageLimiter.allow(player.uuid, player.server.tickCount)) return
@@ -322,7 +323,7 @@ object V2MarketNetwork {
             ) ?: return
             PacketDistributor.sendToPlayer(player, MarketPageResponsePayload(requestId, screen.toPageResponse()))
         } catch (error: IllegalArgumentException) {
-            ZianGts.LOGGER.warn("Rejected invalid V2 market request from {}", player.scoreboardName)
+            if (invalidLog.allow(player.scoreboardName)) ZianGts.LOGGER.warn("Rejected invalid V2 market request from {}", player.scoreboardName)
         } catch (error: Exception) {
             ZianGts.LOGGER.error("Failed to serve V2 market page for {}", player.scoreboardName, error)
         }

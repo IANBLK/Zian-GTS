@@ -11,8 +11,8 @@ class AvecoinsEconomyPort : EconomyPort {
 
     override fun canWithdraw(playerId: UUID, currency: String, amount: Long): Boolean {
         if (amount <= 0) return false
-        return try { provider(currency).balance(playerId) >= amount }
-        catch (_: Exception) { false }
+        /* A wallet failure must surface as a failure (engine: "economy availability check failed"), not as "insufficient funds". */
+        return provider(currency).balance(playerId) >= amount
     }
 
     override fun withdraw(operationId: UUID, playerId: UUID, currency: String, amount: Long): EconomyResult {
