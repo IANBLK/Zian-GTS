@@ -70,7 +70,9 @@ class Reconciler(
         val inStore = pokemon.owns(e.player, e.pokemon)
         when (e.kind) {
             ReconcileKind.REMOVED -> {
-                val duplicate = inStore && (offers.containsPokemon(e.pokemon) || later.any { it.player != e.player })
+                /* Bought back by the same player (A sold, B resold, A bought again): the newest movement says it is legitimately theirs. */
+                val boughtBack = later.maxByOrNull { it.seq }?.let { it.kind == ReconcileKind.DELIVERED && it.player == e.player } == true
+                val duplicate = inStore && !boughtBack && (offers.containsPokemon(e.pokemon) || later.any { it.player != e.player })
                 if (!duplicate) { toClose += e.seq; return null }
                 when (val r = pokemon.removeAnywhere(e.ticket, e.player, e.pokemon)) {
                     PokemonMutation.Applied -> {
