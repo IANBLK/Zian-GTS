@@ -158,6 +158,23 @@ object ZianGtsV2Runtime {
         server.playerList.players.forEach { notifyAdmin(it) }
     }
 
+    /** Periodic server-thread sweep: expired offers go back to online owners; offline owners get theirs when they connect. */
+    @Synchronized
+    fun sweepExpired(server: MinecraftServer) {
+        val current = context ?: return
+        val returned = try {
+            current.engine.returnExpired({ server.playerList.getPlayer(it) != null }, 3)
+        } catch (error: Exception) {
+            ZianGts.LOGGER.error("Zian GTS V2 expired-offer return failed", error)
+            emptyList()
+        }
+        returned.forEach { offer ->
+            server.playerList.getPlayer(offer.owner.playerId)?.sendSystemMessage(com.zianblk.ziangts.Messages.format(
+                Component.translatable("ziangts.net.expired_returned", offer.pokemon.species.substringAfter(':'))))
+        }
+        checkQuarantine(server)
+    }
+
     /** Called when a player joins: admins who connect after the block also get the alert. */
     fun notifyAdmin(player: net.minecraft.server.level.ServerPlayer) {
         val journal = blockedJournal ?: return

@@ -10,6 +10,7 @@ import java.util.UUID
 
 // Logger propio: la capa de aplicación no debe cargar la clase @Mod en pruebas.
 private val LOG = LoggerFactory.getLogger("Zian GTS")
+private val RETURN_RETRY = Duration.ofMinutes(10)
 
 sealed interface ClaimResult {
     data class Success(val amount: Long, val key: ProceedsKey) : ClaimResult
@@ -32,13 +33,14 @@ class TradeEngine(
     private val clock: Clock,
     private val history: HistoryPort? = null,
     private val maxOffersPerPlayer: Int = 20,
+    private val maxTotalOffers: Int = 20_000,
     private val offerLifetime: Duration = Duration.ofHours(48),
     private val faultHook: (TradeStage) -> Unit = {},
     private val mutationThreadCheck: () -> Boolean = { true },
     private val recovery: RecoveryPort? = null
 ) {
     init {
-        require(maxOffersPerPlayer > 0)
+        require(maxOffersPerPlayer > 0 && maxTotalOffers > 0)
         require(!offerLifetime.isZero && !offerLifetime.isNegative)
     }
 
@@ -52,6 +54,8 @@ class TradeEngine(
     ): TradeResult = mutate {
         if (offers.countOwnedBy(sellerId) >= maxOffersPerPlayer)
             return@mutate TradeResult.Rejected("offer limit reached")
+        if (offers.size() >= maxTotalOffers)
+            return@mutate TradeResult.Rejected("market full")
         if (offers.containsPokemon(pokemonId))
             return@mutate TradeResult.Rejected("pokemon already offered")
 
@@ -435,6 +439,32 @@ class TradeEngine(
     }
 
     /** Journal write after an external effect: returns the failure instead of throwing so the caller can dump evidence. */
+    /** Offers that failed to return (storage full...) are not retried for a while, so the journal does not fill with attempts. */
+    private val returnRetryAfter = HashMap<OfferId, Instant>()
+
+    /**
+     * Gives expired offers back to their owners through the normal withdraw path (journal, evidence, delivery).
+     * Offline owners are skipped and keep the offer pending until they connect. Server thread only.
+     */
+    fun returnExpired(isOnline: (UUID) -> Boolean, limit: Int): List<TradeOffer> {
+        check(mutationThreadCheck()) { "TradeEngine mutation attempted outside the authorized server thread" }
+        val now = Instant.now(clock)
+        returnRetryAfter.values.removeIf { it.isBefore(now) }
+        val returned = mutableListOf<TradeOffer>()
+        var attempts = 0
+        for (offer in offers.all()) {
+            if (attempts >= limit) break
+            if (offer.stateAt(now) == OfferState.CURRENT || offer.id in returnRetryAfter || !isOnline(offer.owner.playerId)) continue
+            attempts++
+            when (withdraw(offer.owner.playerId, offer.id)) {
+                is TradeResult.Success -> returned += offer
+                is TradeResult.Rejected -> returnRetryAfter[offer.id] = now.plus(RETURN_RETRY)
+                is TradeResult.Quarantined -> break
+            }
+        }
+        return returned
+    }
+
     private fun stageAfterEffect(ticket: JournalTicket, stage: TradeStage): Exception? =
         try { journal.stage(ticket, stage); null } catch (error: Exception) { error }
 

@@ -22,6 +22,9 @@ class ZianGts(container: ModContainer, bus: net.neoforged.bus.api.IEventBus) {
             YouerPermissionBridge.registerPlayerAccess()
             ZianGtsV2Runtime.start(event.server)
         }
+        NeoForge.EVENT_BUS.addListener { event: net.neoforged.neoforge.event.tick.ServerTickEvent.Post ->
+            if (event.server.tickCount % SWEEP_TICKS == 0) ZianGtsV2Runtime.sweepExpired(event.server)
+        }
         NeoForge.EVENT_BUS.addListener { event: net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent ->
             (event.entity as? net.minecraft.server.level.ServerPlayer)?.let { ZianGtsV2Runtime.notifyAdmin(it) }
         }
@@ -33,6 +36,7 @@ class ZianGts(container: ModContainer, bus: net.neoforged.bus.api.IEventBus) {
 
     companion object {
         const val MOD_ID = "ziangts"
+        private const val SWEEP_TICKS = 600
         val LOGGER = LoggerFactory.getLogger("Zian GTS")
     }
 }

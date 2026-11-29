@@ -307,7 +307,10 @@ object V2MarketNetwork {
         return if (id in knownCurrencies) UiText.currency(id, amount != 1L) else Component.literal(id.replace('_', ' '))
     }
 
+    private val pageLimiter = PageRateLimiter()
+
     private fun handlePageRequest(player: ServerPlayer, requestId: Long, request: MarketPageRequest) {
+        if (!pageLimiter.allow(player.uuid, player.server.tickCount)) return
         if (!permitted(player, if (request.tab == MarketTab.MY_OFFERS) "mine" else "list")) return
         if (!ZianGtsV2Runtime.isReady()) {
             ZianGts.LOGGER.debug("Ignoring V2 market request while runtime is unavailable")

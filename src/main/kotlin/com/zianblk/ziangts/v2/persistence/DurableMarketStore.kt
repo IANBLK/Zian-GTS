@@ -25,6 +25,7 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore {
     override fun containsPokemon(pokemonId: UUID) = offers.values.any { it.pokemon.pokemonId == pokemonId }
     override fun countOwnedBy(owner: UUID) = offers.values.count { it.owner.playerId == owner }
     override fun all() = offers.values.toList()
+    override fun size() = offers.size
 
     override fun add(offer: TradeOffer) {
         require(offer.id !in offers)
