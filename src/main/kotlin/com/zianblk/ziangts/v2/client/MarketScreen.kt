@@ -139,7 +139,9 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
 
     /** Footer row sits above the vanilla hotbar instead of at a fixed offset from the bottom. */
     /** Extra header height so the title keeps 6 GUI px above the first button row. */
-    private fun headerDy() = (guiPx(8) + font.lineHeight + guiPx(6) - 23).coerceAtLeast(0)
+    private fun titleY() = 4 + guiPx(6) /* top bar is 4 canvas px */
+
+    private fun headerDy() = (titleY() + font.lineHeight + guiPx(6) - 23).coerceAtLeast(0)
 
     private fun marketLayout() = MarketLayout.calculate(width, height).let { it.copy(footerY = bottomRowY(), top = it.top + headerDy()) }
 
@@ -216,7 +218,7 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
 
     override fun renderCanvas(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         ZianGtsTheme.background(graphics, width, height)
-        graphics.drawCenteredString(font, title, width / 2, guiPx(8), 0xFFF7E4A6.toInt())
+        graphics.drawCenteredString(font, title, width / 2, titleY(), 0xFFF7E4A6.toInt())
 
         val response = state.response
         if (state.loading && response == null) {

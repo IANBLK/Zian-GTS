@@ -19,7 +19,7 @@ class HistoryScreen(private val parent: Screen) : ResponsiveScreen(Component.tra
     private val formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.systemDefault())
 
     override fun init() {
-        fitViewport(600,390)
+        fitViewport(600,maxOf(390,minHeightFor(310,minecraft!!.window.guiScaledHeight)))
         observed = V2MarketClientState.historyRevision()
         previous = addRenderableWidget(GtsButton.create(Component.literal("<")) {
             if (page > 1) { page -= 1; request() }
