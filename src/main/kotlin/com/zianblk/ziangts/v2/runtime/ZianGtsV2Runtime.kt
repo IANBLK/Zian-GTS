@@ -184,7 +184,7 @@ object ZianGtsV2Runtime {
     fun sweepExpired(server: MinecraftServer) {
         val current = context ?: return
         val returned = try {
-            current.engine.returnExpired({ server.playerList.getPlayer(it) != null }, 3)
+            current.engine.returnExpired({ eligibleForReturn(server.playerList.getPlayer(it) != null, current.reconciler.isPending(it)) }, 3)
         } catch (error: Exception) {
             ZianGts.LOGGER.error("Zian GTS V2 expired-offer return failed", error)
             emptyList()
@@ -210,6 +210,9 @@ object ZianGtsV2Runtime {
         }
         catch (error: Exception) { ZianGts.LOGGER.error("[ZIAN-AUDIT] reconciliation tick failed", error) }
     }
+
+    /** The expired-offer sweep skips players whose reconciliation is still queued. */
+    internal fun eligibleForReturn(online: Boolean, reconciling: Boolean): Boolean = online && !reconciling
 
     internal fun windowFor(saveIntervalSeconds: Int?): Long = maxOf(60_000L, 2_000L * (saveIntervalSeconds ?: 30))
 
