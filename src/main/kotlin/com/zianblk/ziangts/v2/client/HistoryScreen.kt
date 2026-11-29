@@ -19,16 +19,16 @@ class HistoryScreen(private val parent: Screen) : ResponsiveScreen(Component.tra
     private val formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.systemDefault())
 
     override fun init() {
-        fitViewport(600,390)
+        fitViewport(600,maxOf(390,minHeightFor(310,minecraft!!.window.guiScaledHeight)))
         observed = V2MarketClientState.historyRevision()
         previous = addRenderableWidget(GtsButton.create(Component.literal("<")) {
             if (page > 1) { page -= 1; request() }
-        }.bounds(width / 2 - 125, height - 34, 30, 20).build())
+        }.bounds(width / 2 - 125, bottomRowY(), 30, 20).build())
         next = addRenderableWidget(GtsButton.create(Component.literal(">")) {
             if (response?.hasNext == true) { page += 1; request() }
-        }.bounds(width / 2 + 95, height - 34, 30, 20).build())
+        }.bounds(width / 2 + 95, bottomRowY(), 30, 20).build())
         addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.84a715a785a9", "Volver")) { minecraft?.setScreen(parent) }
-            .bounds(width / 2 - 40, height - 34, 80, 20).build())
+            .bounds(width / 2 - 40, bottomRowY(), 80, 20).build())
         refreshButtons()
         request()
     }

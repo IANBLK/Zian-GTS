@@ -25,7 +25,7 @@ class PublishOfferScreen(private val parent: Screen) : ResponsiveScreen(Componen
     private var confirmButton: Button? = null
 
     override fun init() {
-        fitViewport(600,390)
+        fitViewport(600,maxOf(390,Math.ceil(274.0*minecraft!!.window.guiScaledHeight/maxOf(1,minecraft!!.window.guiScaledHeight-2*HOTBAR_CLEARANCE)).toInt()+2))
         val left=(width-440)/2;val top=(height-274)/2
         val previousPrice=priceBox?.value.orEmpty()
         priceBox = EditBox(font,left+254,top+131,164,20,Component.translatableWithFallback("ui.ziangts.18e0707ea726", "Precio")).also {
@@ -37,8 +37,8 @@ class PublishOfferScreen(private val parent: Screen) : ResponsiveScreen(Componen
         }
         pokemonButton=addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.b6057fa91bec", "Elegir del equipo")){cyclePokemon()}.bounds(left+18,top+194,194,20).build())
         currencyButton=addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.3a724b648064", "Moneda")){cycleCurrency()}.bounds(left+254,top+84,164,20).build())
-        confirmButton=addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.9df643f06945", "Publicar")){publish()}.bounds(left+234,top+239,96,20).build())
-        addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.84a715a785a9", "Volver")){minecraft?.setScreen(parent)}.bounds(left+340,top+239,82,20).build())
+        confirmButton=addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.9df643f06945", "Publicar")){publish()}.bounds(left+254,top+239,76,20).build())
+        addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.84a715a785a9", "Volver")){minecraft?.setScreen(parent)}.bounds(left+341,top+239,77,20).build())
         confirmArmed=false
         clearConfirm()
         // Baseline once: resizing must not discard an in-flight result.
@@ -169,7 +169,7 @@ class PublishOfferScreen(private val parent: Screen) : ResponsiveScreen(Componen
         }
         graphics.drawString(font,Component.translatableWithFallback("ui.ziangts.3a724b648064", "Moneda"),left+254,top+67,ZianGtsTheme.GOLD)
         graphics.drawString(font,Component.translatableWithFallback("ziangts.publish.sale_price", "Precio de venta"),left+254,top+115,ZianGtsTheme.GOLD)
-        graphics.drawString(font,Component.translatableWithFallback("ziangts.publish.review_amount", "Revisa el importe y confirma"),left+234,top+173,0xFF9FAAB5.toInt())
+        graphics.drawString(font,Component.translatableWithFallback("ziangts.publish.review_amount", "Revisa el importe y confirma"),left+254,top+173,0xFF9FAAB5.toInt())
         val text=message.ifBlank{Component.translatableWithFallback("ziangts.publish.leaves_party", "El Pokémon saldrá de tu equipo").string}
         font.split(Component.literal(text),198).take(2).forEachIndexed{i,line->graphics.drawString(font,line,left+18,top+221+i*font.lineHeight,0xFFB8C0C8.toInt())}
         if(mouseX in left+18 until left+216 && mouseY in top+221 until top+239)queueTooltip(listOf(Component.literal(text)))
