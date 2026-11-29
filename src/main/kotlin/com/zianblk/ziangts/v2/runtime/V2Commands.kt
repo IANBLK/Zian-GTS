@@ -19,7 +19,7 @@ object V2Commands {
     fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
         val root = Commands.literal("ZianGTS").requires { GtsPermissions.allows(it,"use") }
             .executes { ctx -> open(ctx.source) }
-            .then(Commands.literal("open").executes { ctx -> open(ctx.source) })
+            .then(Commands.literal("open").requires { GtsPermissions.allows(it,"use") }.executes { ctx -> open(ctx.source) })
             .then(Commands.literal("status")
                 .requires { GtsPermissions.allows(it, "admin.recovery", defaultAdmin = true) }
                 .executes { ctx ->
@@ -50,14 +50,14 @@ object V2Commands {
                 }
                 .then(Commands.literal("resolve")
                     .requires { GtsPermissions.allows(it, "admin.recovery.resolve", defaultAdmin = true) }
-                    .then(Commands.argument("operation", StringArgumentType.word()).suggests { _,b -> net.minecraft.commands.SharedSuggestionProvider.suggest(ZianGtsV2Runtime.unresolvedTransactions().map{ZianGtsV2Runtime.reference(it.ticket.operationId)},b) }
+                    .then(Commands.argument("operation", StringArgumentType.word()).requires { GtsPermissions.allows(it, "admin.recovery.resolve", defaultAdmin = true) }.suggests { _,b -> net.minecraft.commands.SharedSuggestionProvider.suggest(ZianGtsV2Runtime.unresolvedTransactions().map{ZianGtsV2Runtime.reference(it.ticket.operationId)},b) }
                         .executes { ctx ->
                             val idText = StringArgumentType.getString(ctx, "operation")
                             val id = parseReference(ctx.source, idText) ?: return@executes 0
                             ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.recovery.check", "Comprueba el cobro, el almacenamiento Pokémon y el GTS. No se compensa nada automáticamente. Para confirmar: /ZianGTS recovery resolve %s confirm", idText))
                             1
                         }
-                        .then(Commands.literal("confirm").executes { ctx ->
+                        .then(Commands.literal("confirm").requires { GtsPermissions.allows(it, "admin.recovery.resolve", defaultAdmin = true) }.executes { ctx ->
                             val idText = StringArgumentType.getString(ctx, "operation")
                             val id = parseReference(ctx.source, idText) ?: return@executes 0
                             val actor = ctx.source.entity?.uuid?.toString() ?: "console"
