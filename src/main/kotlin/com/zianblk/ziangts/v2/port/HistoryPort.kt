@@ -30,4 +30,15 @@ interface HistoryPort {
             .take(limit)
             .toList()
     }
+
+    /** Real pagination: [limit] records starting at [offset] (0 = newest), without loading the rest. */
+    fun forPlayerPage(playerId: UUID, offset: Int, limit: Int): List<TradeHistoryRecord> {
+        require(offset >= 0 && limit > 0) { "history page must be positive" }
+        return all().asSequence()
+            .filter { it.sellerId == playerId || it.buyerId == playerId }
+            .sortedByDescending { it.completedAt }
+            .drop(offset).take(limit).toList()
+    }
+
+    fun countForPlayer(playerId: UUID): Int = all().count { it.sellerId == playerId || it.buyerId == playerId }
 }

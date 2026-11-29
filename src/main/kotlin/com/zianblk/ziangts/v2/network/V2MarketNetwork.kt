@@ -262,15 +262,15 @@ object V2MarketNetwork {
                 try {
                     require(payload.page >= 1) { "invalid history page" }
                     require(payload.pageSize in 1..20) { "invalid history page size" }
-                    val records = ZianGtsV2Runtime.historyFor(player.uuid, 500)
-                    if (records == null) {
+                    val total = ZianGtsV2Runtime.historyPage(player.uuid, 0, 1)?.second
+                    if (total == null) {
                         PacketDistributor.sendToPlayer(player, HistoryResponsePayload(emptyList(), 1, 1, false, false))
                         return@enqueueWork
                     }
-                    val totalPages = maxOf(1, (records.size + payload.pageSize - 1) / payload.pageSize)
+                    val totalPages = maxOf(1, (total + payload.pageSize - 1) / payload.pageSize)
                     val page = payload.page.coerceAtMost(totalPages)
-                    val start = (page - 1) * payload.pageSize
-                    val entries = records.drop(start).take(payload.pageSize).map {
+                    val records = ZianGtsV2Runtime.historyPage(player.uuid, (page - 1) * payload.pageSize, payload.pageSize)?.first ?: emptyList()
+                    val entries = records.map {
                         HistoryEntryDto(it.operationId, it.sellerId, it.buyerId, it.species, it.payment.amount, it.payment.currency, it.completedAt.toEpochMilli())
                     }
                     PacketDistributor.sendToPlayer(player, HistoryResponsePayload(entries, page, totalPages, page > 1, page < totalPages))

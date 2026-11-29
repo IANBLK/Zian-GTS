@@ -242,6 +242,13 @@ object ZianGtsV2Runtime {
         return history.forPlayer(playerId, limit)
     }
 
+    /** One history page (offset 0 = newest) plus the player's total, or null while the runtime is closed. */
+    fun historyPage(playerId: java.util.UUID, offset: Int, limit: Int): Pair<List<TradeHistoryRecord>, Int>? {
+        require(limit in 1..50 && offset >= 0) { "invalid history page" }
+        val history = context?.history ?: return null
+        return history.forPlayerPage(playerId, offset, limit) to history.countForPlayer(playerId)
+    }
+
     /** Read-only pending seller proceeds for UI/commands. */
     fun proceedsFor(playerId: java.util.UUID): Map<ProceedsKey, Long>? =
         context?.market?.balances(playerId)

@@ -70,6 +70,15 @@ class DurableHistoryStore(private val file: Path) : HistoryPort, AutoCloseable {
     @Synchronized
     override fun all(): List<TradeHistoryRecord> = records.map(::readRecord)
 
+    @Synchronized
+    override fun forPlayerPage(playerId: UUID, offset: Int, limit: Int): List<TradeHistoryRecord> {
+        require(offset >= 0 && limit > 0) { "history page must be positive" }
+        val indexed = recordsByPlayer[playerId] ?: return emptyList()
+        return indexed.asReversed().asSequence().drop(offset).take(limit).map(::readRecord).toList()
+    }
+
+    @Synchronized override fun countForPlayer(playerId: UUID): Int = recordsByPlayer[playerId]?.size ?: 0
+
     @Synchronized override fun available(): Boolean = healthy && channel.isOpen
 
     @Synchronized
