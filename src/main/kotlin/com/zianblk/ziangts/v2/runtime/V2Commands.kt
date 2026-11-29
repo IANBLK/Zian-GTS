@@ -78,6 +78,38 @@ object V2Commands {
                                 1
                             }
                         }))))
+        val adminReconcile = { source: CommandSourceStack -> GtsPermissions.allows(source, "admin.recovery.resolve", defaultAdmin = true) }
+        root.then(Commands.literal("reconcile")
+            .requires(adminReconcile)
+            .executes { ctx ->
+                val view = ZianGtsV2Runtime.reconcileOpen(10)
+                if (view == null || view.second == 0) {
+                    ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reconcile.none", "Zian GTS: no hay entradas de reconciliación abiertas.") }, false)
+                } else {
+                    val number = java.text.NumberFormat.getIntegerInstance()
+                    ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reconcile.header", "Zian GTS: %s entradas de reconciliación abiertas (se muestran las más antiguas).", number.format(view.second)) }, false)
+                    val now = System.currentTimeMillis()
+                    view.first.forEach { e ->
+                        ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reconcile.entry", "#%s · jugador=%s · Pokémon=%s · tipo=%s · antigüedad=%s días",
+                            e.seq.toString(), e.player.toString(), e.pokemon.toString(), e.kind.name, number.format(maxOf(0L, (now - e.at) / 86_400_000L))) }, false)
+                    }
+                }
+                1
+            }
+            .then(Commands.literal("close")
+                .requires(adminReconcile)
+                .then(Commands.argument("seq", com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                    .requires(adminReconcile)
+                    .executes { ctx ->
+                        val seq = com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx, "seq")
+                        if (ZianGtsV2Runtime.reconcileCloseManual(seq)) {
+                            ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reconcile.closed", "Entrada %s cerrada a mano.", seq.toString()) }, true)
+                            1
+                        } else {
+                            ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.reconcile.not_found", "No existe una entrada abierta con ese número."))
+                            0
+                        }
+                    })))
         val registered=dispatcher.register(root)
         if(dispatcher.root.getChild("gts")==null)dispatcher.register(Commands.literal("gts").requires { GtsPermissions.allows(it,"use") }.executes { open(it.source) }.redirect(registered))
     }

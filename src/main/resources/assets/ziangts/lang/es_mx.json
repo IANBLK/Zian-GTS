@@ -280,5 +280,10 @@
   "ziangts.reconcile.restored": "Tras una caída del servidor se te ha vuelto a entregar tu Pokémon %s del GTS.",
   "ziangts.reconcile.pending": "Tu Pokémon %s del GTS sigue pendiente de entrega: libera espacio en tu PC y vuelve a conectarte.",
   "ziangts.reconcile.audit": "[ZIAN-AUDIT] GTS reconciliación %s: jugador %s, Pokémon %s",
-  "ziangts.net.checking": "Comprobando tu almacenamiento tras la reconexión… inténtalo de nuevo en unos segundos."
+  "ziangts.net.checking": "Comprobando tu almacenamiento tras la reconexión… inténtalo de nuevo en unos segundos.",
+  "ziangts.cmd.reconcile.none": "Zian GTS: no hay entradas de reconciliación abiertas.",
+  "ziangts.cmd.reconcile.header": "Zian GTS: %s entradas de reconciliación abiertas (se muestran las más antiguas).",
+  "ziangts.cmd.reconcile.entry": "#%s · jugador=%s · Pokémon=%s · tipo=%s · antigüedad=%s días",
+  "ziangts.cmd.reconcile.closed": "Entrada %s cerrada a mano.",
+  "ziangts.cmd.reconcile.not_found": "No existe una entrada abierta con ese número."
 }

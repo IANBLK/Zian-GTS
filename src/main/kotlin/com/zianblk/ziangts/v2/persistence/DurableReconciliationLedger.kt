@@ -168,8 +168,20 @@ class DurableReconciliationLedger(private val path: Path, private val clock: () 
         }
         val dropped = rows.values.filter { it.entry.session in stopped }.map { it.entry.seq }.toSet()
         dropped.forEach { rows.remove(it) }
-        val minOpen = rows.values.filter { it.open }.minOfOrNull { it.entry.seq }
-        rows.values.removeIf { !it.open && (minOpen == null || it.entry.seq < minOpen) }
+        val now = clock()
+        /* Entries from before `at` existed get their age counted from now. */
+        rows.replaceAll { _, row -> if (row.entry.at == 0L) Row(row.entry.copy(at = now), row.open) else row }
+        for (row in rows.values) {
+            if (row.open && now - row.entry.at > MAX_AGE_MS) {
+                row.open = false
+                LOG.warn("[ZIAN-AUDIT] reconciliation entry {} of player {} (pokemon {}, {}) closed after {} days without the player returning",
+                    row.entry.seq, row.entry.player, row.entry.pokemon, row.entry.kind, MAX_AGE_MS / DAY_MS)
+            }
+        }
+        /* A closed entry is only evidence while an older OPEN entry of the same Pokemon can still be reconciled against it. */
+        val minOpenByPokemon = HashMap<UUID, Long>()
+        rows.values.filter { it.open }.forEach { minOpenByPokemon.merge(it.entry.pokemon, it.entry.seq, ::minOf) }
+        rows.values.removeIf { !it.open && (minOpenByPokemon[it.entry.pokemon]?.let { min -> it.entry.seq < min } ?: true) }
         byPlayer.clear(); byPokemon.clear(); openPerPlayer.clear()
         rows.values.forEach {
             if (it.open) openPerPlayer.merge(it.entry.player, 1, Int::plus)
@@ -196,5 +208,20 @@ class DurableReconciliationLedger(private val path: Path, private val clock: () 
         catch (_: java.nio.file.AtomicMoveNotSupportedException) { Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING) }
     }
 
-    companion object { const val FORMAT_VERSION = 1 }
+    /** Admin: closes one open entry by hand. */
+    @Synchronized
+    fun closeManual(seq: Long): Boolean {
+        val row = rows[seq] ?: return false
+        if (!row.open) return false
+        close(seq)
+        LOG.warn("[ZIAN-AUDIT] reconciliation entry {} of player {} closed by hand", seq, row.entry.player)
+        return true
+    }
+
+    companion object {
+        const val FORMAT_VERSION = 1
+        private const val DAY_MS = 86_400_000L
+        const val MAX_AGE_MS = 90 * DAY_MS
+        private val LOG = org.slf4j.LoggerFactory.getLogger("Zian GTS")
+    }
 }

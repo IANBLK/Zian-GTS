@@ -192,6 +192,12 @@ object ZianGtsV2Runtime {
         checkQuarantine(server)
     }
 
+    /** Admin view of the open reconciliation entries (oldest first) and how many there are. */
+    fun reconcileOpen(limit: Int): Pair<List<com.zianblk.ziangts.v2.port.ReconcileEntry>, Int>? =
+        ledger?.let { it.allOpen(limit) to it.openCount() }
+
+    fun reconcileCloseManual(seq: Long): Boolean = ledger?.closeManual(seq) ?: false
+
     /** ServerStoppedEvent: Cobblemon has finished saving, so only now the session may be marked as cleanly stopped. */
     @Synchronized
     fun serverStopped() {
