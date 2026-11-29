@@ -59,6 +59,10 @@ object V2MarketNetwork {
                     PacketDistributor.sendToPlayer(player, MarketActionResponsePayload(payload.offerId, false, GtsPermissions.denialMessage()))
                     return@enqueueWork
                 }
+                if (checking(player)) {
+                    PacketDistributor.sendToPlayer(player, MarketActionResponsePayload(payload.offerId, false, CHECKING))
+                    return@enqueueWork
+                }
                 val engine = ZianGtsV2Runtime.engineOrNull()
                 if (engine == null) {
                     PacketDistributor.sendToPlayer(player, MarketActionResponsePayload(payload.offerId, false, Component.translatableWithFallback("ziangts.net.unavailable", "GTS no disponible")))
@@ -76,7 +80,9 @@ object V2MarketNetwork {
                         is TradeResult.Quarantined -> Component.translatableWithFallback("ziangts.net.blocked", "Operación bloqueada para recuperación: %s", result.operationId.toString())
                     }
                     PacketDistributor.sendToPlayer(player, MarketActionResponsePayload(payload.offerId, success, message))
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                 } catch (error: Exception) {
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                     ZianGts.LOGGER.error(
                         "Unhandled V2 market action {} for player {} and offer {}",
                         payload.action, player.scoreboardName, payload.offerId, error
@@ -137,6 +143,10 @@ object V2MarketNetwork {
                     return@enqueueWork
                 }
                 try {
+                    if (checking(player)) {
+                        PacketDistributor.sendToPlayer(player, PublishOfferResponsePayload(false, CHECKING))
+                        return@enqueueWork
+                    }
                     require(payload.amount > 0) { "price must be positive" }
                     val supported = AvecoinsWallet.supportedCurrencies()
                     require(payload.currency in supported) { "unsupported currency" }
@@ -158,7 +168,9 @@ object V2MarketNetwork {
                         is TradeResult.Quarantined -> Component.translatableWithFallback("ziangts.net.blocked", "Operación bloqueada para recuperación: %s", result.operationId.toString())
                     }
                     PacketDistributor.sendToPlayer(player, PublishOfferResponsePayload(success, message))
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                 } catch (error: Exception) {
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                     ZianGts.LOGGER.error("Unhandled V2 publish for player {}", player.scoreboardName, error)
                     PacketDistributor.sendToPlayer(player, PublishOfferResponsePayload(false, Component.translatableWithFallback("ziangts.net.publish_failed", "No se pudo publicar el Pokémon")))
                 }
@@ -216,6 +228,10 @@ object V2MarketNetwork {
                     return@enqueueWork
                 }
                 try {
+                    if (checking(player)) {
+                        PacketDistributor.sendToPlayer(player, ClaimProceedsResponsePayload(false, CHECKING))
+                        return@enqueueWork
+                    }
                     require(payload.adapter == "avecoins_wallet") { "unsupported proceeds adapter" }
                     require(payload.currency in AvecoinsWallet.supportedCurrencies()) { "unsupported currency" }
                     val engine = ZianGtsV2Runtime.engineOrNull()
@@ -231,7 +247,9 @@ object V2MarketNetwork {
                         is ClaimResult.Quarantined -> Component.translatableWithFallback("ziangts.net.claim_blocked", "Cobro bloqueado para recuperación: %s", result.operationId.toString())
                     }
                     PacketDistributor.sendToPlayer(player, ClaimProceedsResponsePayload(success, message))
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                 } catch (error: Exception) {
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                     ZianGts.LOGGER.error("Unhandled V2 proceeds claim for {}", player.scoreboardName, error)
                     PacketDistributor.sendToPlayer(player, ClaimProceedsResponsePayload(false, Component.translatableWithFallback("ziangts.net.claim_failed", "No se pudieron cobrar las ganancias")))
                 }
@@ -256,15 +274,15 @@ object V2MarketNetwork {
                 try {
                     require(payload.page >= 1) { "invalid history page" }
                     require(payload.pageSize in 1..20) { "invalid history page size" }
-                    val records = ZianGtsV2Runtime.historyFor(player.uuid, 500)
-                    if (records == null) {
+                    val total = ZianGtsV2Runtime.historyPage(player.uuid, 0, 1)?.second
+                    if (total == null) {
                         PacketDistributor.sendToPlayer(player, HistoryResponsePayload(emptyList(), 1, 1, false, false))
                         return@enqueueWork
                     }
-                    val totalPages = maxOf(1, (records.size + payload.pageSize - 1) / payload.pageSize)
+                    val totalPages = maxOf(1, (total + payload.pageSize - 1) / payload.pageSize)
                     val page = payload.page.coerceAtMost(totalPages)
-                    val start = (page - 1) * payload.pageSize
-                    val entries = records.drop(start).take(payload.pageSize).map {
+                    val records = ZianGtsV2Runtime.historyPage(player.uuid, (page - 1) * payload.pageSize, payload.pageSize)?.first ?: emptyList()
+                    val entries = records.map {
                         HistoryEntryDto(it.operationId, it.sellerId, it.buyerId, it.species, it.payment.amount, it.payment.currency, it.completedAt.toEpochMilli())
                     }
                     PacketDistributor.sendToPlayer(player, HistoryResponsePayload(entries, page, totalPages, page > 1, page < totalPages))
@@ -292,6 +310,9 @@ object V2MarketNetwork {
         }
     }
 
+    private val CHECKING: Component get() = Component.translatableWithFallback("ziangts.net.checking", "Comprobando tu almacenamiento tras la reconexión… inténtalo de nuevo en unos segundos.")
+    private fun checking(player: ServerPlayer) = ZianGtsV2Runtime.isReconciling(player.uuid)
+
     private fun reason(code: String) = Component.translatableWithFallback("ziangts.reason." + code.replace(' ', '_'), code)
 
     private val knownCurrencies = setOf("coppercoin", "ironcoin", "goldcoin", "diamondcoin", "netheritecoin", "copperticket", "ironticket", "goldticket", "diamondticket", "netheriteticket")
@@ -301,7 +322,11 @@ object V2MarketNetwork {
         return if (id in knownCurrencies) UiText.currency(id, amount != 1L) else Component.literal(id.replace('_', ' '))
     }
 
+    private val pageLimiter = PageRateLimiter()
+    private val invalidLog = com.zianblk.ziangts.v2.runtime.LogThrottle()
+
     private fun handlePageRequest(player: ServerPlayer, requestId: Long, request: MarketPageRequest) {
+        if (!pageLimiter.allow(player.uuid, player.server.tickCount)) return
         if (!permitted(player, if (request.tab == MarketTab.MY_OFFERS) "mine" else "list")) return
         if (!ZianGtsV2Runtime.isReady()) {
             ZianGts.LOGGER.debug("Ignoring V2 market request while runtime is unavailable")
@@ -313,7 +338,7 @@ object V2MarketNetwork {
             ) ?: return
             PacketDistributor.sendToPlayer(player, MarketPageResponsePayload(requestId, screen.toPageResponse()))
         } catch (error: IllegalArgumentException) {
-            ZianGts.LOGGER.warn("Rejected invalid V2 market request from {}", player.scoreboardName)
+            if (invalidLog.allow(player.scoreboardName)) ZianGts.LOGGER.warn("Rejected invalid V2 market request from {}", player.scoreboardName)
         } catch (error: Exception) {
             ZianGts.LOGGER.error("Failed to serve V2 market page for {}", player.scoreboardName, error)
         }

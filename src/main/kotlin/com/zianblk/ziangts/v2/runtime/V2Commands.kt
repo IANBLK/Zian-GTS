@@ -19,7 +19,7 @@ object V2Commands {
     fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
         val root = Commands.literal("ZianGTS").requires { GtsPermissions.allows(it,"use") }
             .executes { ctx -> open(ctx.source) }
-            .then(Commands.literal("open").executes { ctx -> open(ctx.source) })
+            .then(Commands.literal("open").requires { GtsPermissions.allows(it,"use") }.executes { ctx -> open(ctx.source) })
             .then(Commands.literal("status")
                 .requires { GtsPermissions.allows(it, "admin.recovery", defaultAdmin = true) }
                 .executes { ctx ->
@@ -50,14 +50,14 @@ object V2Commands {
                 }
                 .then(Commands.literal("resolve")
                     .requires { GtsPermissions.allows(it, "admin.recovery.resolve", defaultAdmin = true) }
-                    .then(Commands.argument("operation", StringArgumentType.word()).suggests { _,b -> net.minecraft.commands.SharedSuggestionProvider.suggest(ZianGtsV2Runtime.unresolvedTransactions().map{ZianGtsV2Runtime.reference(it.ticket.operationId)},b) }
+                    .then(Commands.argument("operation", StringArgumentType.word()).requires { GtsPermissions.allows(it, "admin.recovery.resolve", defaultAdmin = true) }.suggests { _,b -> net.minecraft.commands.SharedSuggestionProvider.suggest(ZianGtsV2Runtime.unresolvedTransactions().map{ZianGtsV2Runtime.reference(it.ticket.operationId)},b) }
                         .executes { ctx ->
                             val idText = StringArgumentType.getString(ctx, "operation")
                             val id = parseReference(ctx.source, idText) ?: return@executes 0
                             ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.recovery.check", "Comprueba el cobro, el almacenamiento Pokémon y el GTS. No se compensa nada automáticamente. Para confirmar: /ZianGTS recovery resolve %s confirm", idText))
                             1
                         }
-                        .then(Commands.literal("confirm").executes { ctx ->
+                        .then(Commands.literal("confirm").requires { GtsPermissions.allows(it, "admin.recovery.resolve", defaultAdmin = true) }.executes { ctx ->
                             val idText = StringArgumentType.getString(ctx, "operation")
                             val id = parseReference(ctx.source, idText) ?: return@executes 0
                             val actor = ctx.source.entity?.uuid?.toString() ?: "console"
@@ -78,6 +78,38 @@ object V2Commands {
                                 1
                             }
                         }))))
+        val adminReconcile = { source: CommandSourceStack -> GtsPermissions.allows(source, "admin.recovery.resolve", defaultAdmin = true) }
+        root.then(Commands.literal("reconcile")
+            .requires(adminReconcile)
+            .executes { ctx ->
+                val view = ZianGtsV2Runtime.reconcileOpen(10)
+                if (view == null || view.second == 0) {
+                    ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reconcile.none", "Zian GTS: no hay entradas de reconciliación abiertas.") }, false)
+                } else {
+                    val number = java.text.NumberFormat.getIntegerInstance()
+                    ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reconcile.header", "Zian GTS: %s entradas de reconciliación abiertas (se muestran las más antiguas).", number.format(view.second)) }, false)
+                    val now = System.currentTimeMillis()
+                    view.first.forEach { e ->
+                        ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reconcile.entry", "#%s · jugador=%s · Pokémon=%s · tipo=%s · antigüedad=%s días",
+                            e.seq.toString(), e.player.toString(), e.pokemon.toString(), e.kind.name, number.format(maxOf(0L, (now - e.at) / 86_400_000L))) }, false)
+                    }
+                }
+                1
+            }
+            .then(Commands.literal("close")
+                .requires(adminReconcile)
+                .then(Commands.argument("seq", com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                    .requires(adminReconcile)
+                    .executes { ctx ->
+                        val seq = com.mojang.brigadier.arguments.LongArgumentType.getLong(ctx, "seq")
+                        if (ZianGtsV2Runtime.reconcileCloseManual(seq)) {
+                            ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reconcile.closed", "Entrada %s cerrada a mano.", seq.toString()) }, true)
+                            1
+                        } else {
+                            ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.reconcile.not_found", "No existe una entrada abierta con ese número."))
+                            0
+                        }
+                    })))
         val registered=dispatcher.register(root)
         if(dispatcher.root.getChild("gts")==null)dispatcher.register(Commands.literal("gts").requires { GtsPermissions.allows(it,"use") }.executes { open(it.source) }.redirect(registered))
     }
@@ -96,6 +128,10 @@ object V2Commands {
         }
         if (!ZianGtsV2Runtime.isReady()) {
             source.sendFailure(Component.translatableWithFallback("ziangts.cmd.market_unavailable", "Zian GTS V2 market unavailable: %s", ZianGtsV2Runtime.blockedReason().toString()))
+            return 0
+        }
+        if (ZianGtsV2Runtime.isReconciling(player.uuid)) {
+            source.sendFailure(Component.translatableWithFallback("ziangts.net.checking", "Comprobando tu almacenamiento tras la reconexión… inténtalo de nuevo en unos segundos."))
             return 0
         }
         PacketDistributor.sendToPlayer(player, OpenMarketScreenPayload)

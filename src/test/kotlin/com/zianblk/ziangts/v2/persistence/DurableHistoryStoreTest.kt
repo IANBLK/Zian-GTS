@@ -74,6 +74,20 @@ class DurableHistoryStoreTest {
             assertThrows(IllegalArgumentException::class.java){store.append(entries.first())}
         }
     }
+    @Test fun pagesUseARealOffsetAndLimitAndTheTotalIsExact() {
+        val file=dir.resolve("paged-history.wal");val baseline=record()
+        val entries=(0 until 45).map { baseline.copy(operationId=UUID(0,it.toLong()+1)) }
+        DurableHistoryStore(file).use { store ->
+            entries.forEach(store::append)
+            val newestFirst=entries.reversed()
+            assertEquals(45,store.countForPlayer(baseline.sellerId))
+            assertEquals(newestFirst.subList(0,20),store.forPlayerPage(baseline.sellerId,0,20))
+            assertEquals(newestFirst.subList(20,40),store.forPlayerPage(baseline.sellerId,20,20))
+            assertEquals(newestFirst.subList(40,45),store.forPlayerPage(baseline.sellerId,40,20))
+            assertEquals(0,store.forPlayerPage(baseline.sellerId,60,20).size)
+            assertEquals(0,store.countForPlayer(UUID.randomUUID()))
+        }
+    }
     private fun record() = TradeHistoryRecord(
         UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
         OfferId(UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")),

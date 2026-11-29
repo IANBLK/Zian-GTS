@@ -67,4 +67,26 @@ class ZianGtsV2RuntimeLifecycleTest {
         assertFalse(ZianGtsV2Runtime.mayStart(hasContext = true, hasBlockedJournal = true))
     }
 
+
+    @Test
+    fun hotQuarantineOnlyClosesAnOpenMarketWithUnresolvedEvidence() {
+        assertTrue(ZianGtsV2Runtime.shouldBlock(true, true))
+        assertFalse(ZianGtsV2Runtime.shouldBlock(true, false))
+        assertFalse(ZianGtsV2Runtime.shouldBlock(false, true), "an already blocked runtime is not blocked twice")
+    }
+
+    @org.junit.jupiter.api.io.TempDir lateinit var dir: java.nio.file.Path
+
+    @Test
+    fun blockedJournalPayloadIsCopiedToReadableRecoveryFiles() {
+        val journal = com.zianblk.ziangts.v2.persistence.DurableTradeJournal(dir.resolve("transactions-v2.wal"))
+        journal.use {
+            val ticket = it.begin(com.zianblk.ziangts.v2.port.TradeOperation.PURCHASE, java.util.UUID.randomUUID())
+            it.attach(ticket, "{\"pokemon\":\"nbt\"}")
+            it.quarantine(ticket, "test")
+            ZianGtsV2Runtime.dumpWalEvidence(dir.resolve("recovery"), it)
+            ZianGtsV2Runtime.dumpWalEvidence(dir.resolve("recovery"), it)
+            assertEquals("{\"pokemon\":\"nbt\"}", java.nio.file.Files.readString(dir.resolve("recovery/${ticket.operationId}.wal.json")))
+        }
+    }
 }

@@ -31,6 +31,7 @@ interface OfferBook {
     fun add(offer: TradeOffer)
     fun remove(id: OfferId): TradeOffer?
     fun all(): List<TradeOffer>
+    fun size(): Int = all().size
 }
 
 class InMemoryOfferBook : OfferBook {
@@ -40,6 +41,7 @@ class InMemoryOfferBook : OfferBook {
     override fun containsPokemon(pokemonId: UUID) = offers.values.any { it.pokemon.pokemonId == pokemonId }
     override fun countOwnedBy(owner: UUID) = offers.values.count { it.owner.playerId == owner }
     override fun all() = offers.values.toList()
+    override fun size() = offers.size
 
     override fun add(offer: TradeOffer) {
         require(offer.id !in offers) { "duplicate offer id" }

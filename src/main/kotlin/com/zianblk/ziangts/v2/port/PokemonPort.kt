@@ -14,6 +14,9 @@ interface PokemonPort {
     fun removeOwned(operationId: UUID, playerId: UUID, pokemonId: UUID): PokemonMutation
     fun deliver(operationId: UUID, playerId: UUID, pokemon: PokemonEnvelope): PokemonMutation
     fun owns(playerId: UUID, pokemonId: UUID): Boolean
+
+    /** Removes the Pokemon from party or PC (crash reconciliation of duplicates). */
+    fun removeAnywhere(operationId: UUID, playerId: UUID, pokemonId: UUID): PokemonMutation = PokemonMutation.Rejected("unsupported")
 }
 
 sealed interface PokemonMutation {

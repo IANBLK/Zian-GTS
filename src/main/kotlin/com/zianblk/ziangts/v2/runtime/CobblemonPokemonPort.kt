@@ -95,6 +95,23 @@ class CobblemonPokemonPort(
         }
     }
 
+    override fun removeAnywhere(operationId: UUID, ownerId: UUID, pokemonId: UUID): PokemonMutation {
+        val player = online(ownerId) ?: return PokemonMutation.Rejected("player_offline")
+        requireServerThread()
+        return try {
+            val party = Cobblemon.storage.getParty(player)
+            val inParty = party[pokemonId]
+            if (inParty != null) {
+                return if (party.remove(inParty)) PokemonMutation.Applied else PokemonMutation.Rejected("pokemon_remove_rejected")
+            }
+            val pc = Cobblemon.storage.getPC(player)
+            val inPc = pc[pokemonId] ?: return PokemonMutation.Rejected("pokemon_not_found")
+            if (pc.remove(inPc)) PokemonMutation.Applied else PokemonMutation.Rejected("pokemon_remove_rejected")
+        } catch (error: Exception) {
+            PokemonMutation.Uncertain("Cobblemon remove threw ${error.javaClass.simpleName}")
+        }
+    }
+
     override fun owns(ownerId: UUID, pokemonId: UUID): Boolean {
         val player = online(ownerId) ?: return false
         requireServerThread()

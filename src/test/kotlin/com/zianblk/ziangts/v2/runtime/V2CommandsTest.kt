@@ -16,4 +16,16 @@ class V2CommandsTest {
         for (name in listOf("open", "status", "recovery")) assertNotNull(root.getChild(name))
         assertNotNull(root.getChild("recovery").getChild("resolve").getChild("operation").getChild("confirm"))
     }
+
+    @Test fun everyNodeUnderThePublicRootHasAnExplicitRequires() {
+        val dispatcher = CommandDispatcher<CommandSourceStack>()
+        V2Commands.register(dispatcher)
+        val unset = net.minecraft.commands.Commands.literal("x").build().requirement
+        fun walk(node: com.mojang.brigadier.tree.CommandNode<CommandSourceStack>, path: String) {
+            assertNotSame(unset, node.requirement, "missing .requires on $path")
+            node.children.forEach { walk(it, path + " " + it.name) }
+        }
+        walk(dispatcher.root.getChild("ZianGTS"), "ZianGTS")
+        walk(dispatcher.root.getChild("gts"), "gts")
+    }
 }

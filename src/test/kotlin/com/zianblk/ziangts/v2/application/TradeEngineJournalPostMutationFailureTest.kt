@@ -33,21 +33,24 @@ class TradeEngineJournalPostMutationFailureTest {
         assertNull(offers.find(offer.id), "reserved offer must remain unavailable")
     }
 
-    @Test fun journalFailureAfterPokemonRemovalPropagatesAndDoesNotCreateOffer() {
+    @Test fun journalFailureAfterPokemonRemovalQuarantinesWithRecoveryDumpAndDoesNotCreateOffer() {
         val seller = UUID.randomUUID()
         val p = PokemonEnvelope(UUID.randomUUID(), "cobblemon:gimmighoul", 17, false, false, "{test:true}")
         val offers = InMemoryOfferBook()
         val pokemon = CountingPokemon(p)
         val journal = FailOnStageJournal(TradeStage.POKEMON_REMOVED)
-        val engine = TradeEngine(offers, pokemon, CountingEconomy(), InMemoryProceedsStore(), journal, clock)
+        val recovery = MemoryRecovery()
+        val engine = TradeEngine(offers, pokemon, CountingEconomy(), InMemoryProceedsStore(), journal, clock, recovery = recovery)
 
-        assertThrows(IllegalStateException::class.java) { engine.publish(seller, "Seller", p.pokemonId, payment) }
+        assertTrue(engine.publish(seller, "Seller", p.pokemonId, payment) is TradeResult.Quarantined)
 
+        assertEquals(1, recovery.dumps.size, "the removed pokemon must be dumped for manual restoration")
+        assertEquals(p.pokemonId, recovery.dumps.single().offer.pokemon.pokemonId)
         assertEquals(1, pokemon.removeCalls)
         assertTrue(offers.all().isEmpty(), "offer must not be created after journal persistence failure")
     }
 
-    @Test fun journalFailureAfterClaimReservationPropagatesAndDoesNotDeposit() {
+    @Test fun journalFailureAfterClaimReservationQuarantinesAndDoesNotDeposit() {
         val owner = UUID.randomUUID()
         val key = ProceedsKey(payment.adapter, payment.currency)
         val proceeds = InMemoryProceedsStore().apply { credit(owner, key, 8) }
@@ -55,7 +58,7 @@ class TradeEngineJournalPostMutationFailureTest {
         val journal = FailOnStageJournal(TradeStage.PROCEEDS_RESERVED)
         val engine = TradeEngine(InMemoryOfferBook(), CountingPokemon(), economy, proceeds, journal, clock)
 
-        assertThrows(IllegalStateException::class.java) { engine.claim(owner, key) }
+        assertTrue(engine.claim(owner, key) is ClaimResult.Quarantined)
 
         assertEquals(0, proceeds.balance(owner, key))
         assertEquals(0, economy.depositCalls, "must not pay seller when reservation stage was not durably recorded")

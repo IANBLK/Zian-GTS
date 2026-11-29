@@ -42,6 +42,6 @@ public final class StorageHooks {
       try{try(var writer=Files.newBufferedWriter(temporary)){properties.store(writer,"Zian retention; pending receipts and progression are protected");}try(var channel=FileChannel.open(temporary,StandardOpenOption.WRITE)){channel.force(true);}Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temporary);}
       c.getSource().sendSuccess(()->Component.translatableWithFallback("ziangts.storage.retention_saved","Retención guardada para %s. La limpieza se ejecuta con el servidor detenido y respaldo.",StorageFiles.MOD),false);return 1;
     }catch(Exception error){c.getSource().sendFailure(error.getMessage()==null?Component.translatableWithFallback("ziangts.storage.config_failed","Storage configuration failed"):Component.literal(error.getMessage()));return 0;}}))));
-    event.getDispatcher().register(Commands.literal("zianstorage").requires(source->source.hasPermission(3)).then(command));
+    event.getDispatcher().register(Commands.literal("zianstorage").requires(source->source.getPlayer()==null?source.hasPermission(3):com.zianblk.ziangts.v2.runtime.GtsPermissions.INSTANCE.allows(source.getPlayer(),"admin.storage",source.getPlayer().hasPermissions(3))).then(command));
   }
 }

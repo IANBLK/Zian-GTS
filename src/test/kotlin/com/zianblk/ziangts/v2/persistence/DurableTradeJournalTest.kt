@@ -33,6 +33,36 @@ class DurableTradeJournalTest {
         DurableTradeJournal(path).use { assertFalse(it.blocksTrading()) }
     }
 
+    @Test fun inTransitPayloadSurvivesRestartAndLegacyFramesStillReplay() {
+        val path = dir.resolve("transactions-v2.wal")
+        val id: UUID
+        DurableTradeJournal(path).use { j ->
+            val legacy = j.begin(TradeOperation.PURCHASE, UUID.randomUUID())
+            j.complete(legacy)
+            val t = j.begin(TradeOperation.WITHDRAW, UUID.randomUUID())
+            id = t.operationId
+            j.attach(t, "{\"nbt\":\"x\"}")
+            j.stage(t, TradeStage.BEFORE_POKEMON_DELIVERY)
+        }
+        DurableTradeJournal(path).use { j ->
+            val pending = j.unresolved().single()
+            assertEquals(id, pending.ticket.operationId)
+            assertEquals("{\"nbt\":\"x\"}", pending.payload)
+            assertEquals(TradeStage.BEFORE_POKEMON_DELIVERY, pending.stage)
+        }
+    }
+
+    @Test fun brokenReferencesFileDoesNotBlockTheMarketOrGetOverwritten() {
+        java.nio.file.Files.writeString(dir.resolve("references.json"), "{}")
+        DurableTradeJournal(dir.resolve("transactions-v2.wal")).use { j ->
+            val t = j.begin(TradeOperation.PURCHASE, UUID.randomUUID(), UUID.randomUUID(), "IAN")
+            j.complete(t)
+            assertFalse(j.blocksTrading())
+            assertTrue(j.reference(t.operationId).startsWith("GTS-SIN-REF-"))
+        }
+        assertEquals("{}", java.nio.file.Files.readString(dir.resolve("references.json")))
+    }
+
     @Test fun incompleteOperationSurvivesAndBlocks() {
         val path = dir.resolve("transactions-v2.wal")
         val id: UUID

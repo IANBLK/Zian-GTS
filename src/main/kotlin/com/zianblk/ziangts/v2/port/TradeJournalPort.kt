@@ -31,4 +31,10 @@ interface TradeJournalPort {
      */
     fun abort(ticket: JournalTicket, reason: String)
     fun quarantine(ticket: JournalTicket, reason: String)
+
+    /**
+     * Persists the in-transit evidence (serialized Pokemon, amount) BEFORE the first irreversible step,
+     * so an administrator can restore it after a crash. Must persist durably or throw.
+     */
+    fun attach(ticket: JournalTicket, payload: String) {}
 }

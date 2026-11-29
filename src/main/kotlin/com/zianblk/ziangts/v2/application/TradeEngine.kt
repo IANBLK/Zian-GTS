@@ -10,6 +10,7 @@ import java.util.UUID
 
 // Logger propio: la capa de aplicación no debe cargar la clase @Mod en pruebas.
 private val LOG = LoggerFactory.getLogger("Zian GTS")
+private val RETURN_RETRY = Duration.ofMinutes(10)
 
 sealed interface ClaimResult {
     data class Success(val amount: Long, val key: ProceedsKey) : ClaimResult
@@ -32,13 +33,18 @@ class TradeEngine(
     private val clock: Clock,
     private val history: HistoryPort? = null,
     private val maxOffersPerPlayer: Int = 20,
+    private val maxTotalOffers: Int = 20_000,
+    private val minPrice: Long = 1,
+    private val maxPrice: Long = Long.MAX_VALUE,
     private val offerLifetime: Duration = Duration.ofHours(48),
     private val faultHook: (TradeStage) -> Unit = {},
     private val mutationThreadCheck: () -> Boolean = { true },
-    private val recovery: RecoveryPort? = null
+    private val recovery: RecoveryPort? = null,
+    private val ledger: ReconciliationPort? = null
 ) {
     init {
-        require(maxOffersPerPlayer > 0)
+        require(maxOffersPerPlayer > 0 && maxTotalOffers > 0)
+        require(minPrice >= 1 && maxPrice >= minPrice)
         require(!offerLifetime.isZero && !offerLifetime.isNegative)
     }
 
@@ -50,8 +56,12 @@ class TradeEngine(
         pokemonId: UUID,
         payment: PaymentSpec
     ): TradeResult = mutate {
+        if (payment.amount < minPrice || payment.amount > maxPrice)
+            return@mutate TradeResult.Rejected("price out of range")
         if (offers.countOwnedBy(sellerId) >= maxOffersPerPlayer)
             return@mutate TradeResult.Rejected("offer limit reached")
+        if (offers.size() >= maxTotalOffers)
+            return@mutate TradeResult.Rejected("market full")
         if (offers.containsPokemon(pokemonId))
             return@mutate TradeResult.Rejected("pokemon already offered")
 
@@ -60,35 +70,6 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate TradeResult.Rejected("pokemon ownership check failed")
         } ?: return@mutate TradeResult.Rejected("pokemon is not owned by seller")
-
-        val ticket = try {
-            journal.begin(TradeOperation.PUBLISH, pokemonId,sellerId,sellerName)
-        } catch (error: Exception) {
-            return@mutate TradeResult.Rejected("journal unavailable")
-        }
-        try {
-            journal.stage(ticket, TradeStage.BEFORE_POKEMON_REMOVE)
-        } catch (error: Exception) {
-            return@mutate TradeResult.Quarantined(ticket.operationId, "journal persistence failed before pokemon removal")
-        }
-        val removed = try {
-            pokemon.removeOwned(ticket.operationId, sellerId, pokemonId)
-        } catch (error: Exception) {
-            journal.quarantine(ticket, "pokemon adapter threw during removal: ${error.javaClass.simpleName}")
-            return@mutate TradeResult.Quarantined(ticket.operationId, "pokemon removal outcome uncertain")
-        }
-        when (removed) {
-            PokemonMutation.Applied -> journal.stage(ticket, TradeStage.POKEMON_REMOVED)
-            is PokemonMutation.Rejected -> {
-                // Rejected means the adapter knows removal did not happen.
-                journal.abort(ticket, "pokemon removal rejected with no external side effect: ${removed.reason}")
-                return@mutate TradeResult.Rejected(removed.reason)
-            }
-            is PokemonMutation.Uncertain -> {
-                journal.quarantine(ticket, "pokemon removal uncertain: ${removed.reason}")
-                return@mutate TradeResult.Quarantined(ticket.operationId, removed.reason)
-            }
-        }
 
         val now = Instant.now(clock)
         val offer = TradeOffer(
@@ -99,6 +80,46 @@ class TradeEngine(
             now,
             now.plus(offerLifetime)
         )
+        val ticket = try {
+            journal.begin(TradeOperation.PUBLISH, pokemonId,sellerId,sellerName)
+        } catch (error: Exception) {
+            return@mutate TradeResult.Rejected("journal unavailable")
+        }
+        if (!attachEvidence(ticket, offer, null)) return@mutate TradeResult.Rejected("journal unavailable")
+        try {
+            journal.stage(ticket, TradeStage.BEFORE_POKEMON_REMOVE)
+        } catch (error: Exception) {
+            return@mutate TradeResult.Quarantined(ticket.operationId, "journal persistence failed before pokemon removal")
+        }
+        val removalEntry = try {
+            ledger?.open(sellerId, pokemonId, ticket.operationId, ReconcileKind.REMOVED, null)
+        } catch (error: Exception) {
+            LOG.error("GTS ticket {} could not note the removal for crash reconciliation; nothing was changed", ticket.operationId, error)
+            abortQuietly(ticket, "reconciliation entry failed before pokemon removal; nothing was changed: ${error.javaClass.simpleName}")
+            return@mutate TradeResult.Rejected("journal unavailable")
+        }
+        val removed = try {
+            pokemon.removeOwned(ticket.operationId, sellerId, pokemonId)
+        } catch (error: Exception) {
+            journal.quarantine(ticket, "pokemon adapter threw during removal: ${error.javaClass.simpleName}")
+            return@mutate TradeResult.Quarantined(ticket.operationId, "pokemon removal outcome uncertain")
+        }
+        when (removed) {
+            PokemonMutation.Applied -> stageAfterEffect(ticket, TradeStage.POKEMON_REMOVED)?.let {
+                return@mutate dumpAndQuarantine(ticket, offer, null, TradeStage.POKEMON_REMOVED, it, "journal persistence failed after pokemon removal")
+            }
+            is PokemonMutation.Rejected -> {
+                closeQuietly(removalEntry)
+                // Rejected means the adapter knows removal did not happen.
+                journal.abort(ticket, "pokemon removal rejected with no external side effect: ${removed.reason}")
+                return@mutate TradeResult.Rejected(removed.reason)
+            }
+            is PokemonMutation.Uncertain -> {
+                journal.quarantine(ticket, "pokemon removal uncertain: ${removed.reason}")
+                return@mutate TradeResult.Quarantined(ticket.operationId, removed.reason)
+            }
+        }
+
         try {
             offers.add(offer)
         } catch (error: Exception) {
@@ -147,6 +168,7 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate TradeResult.Rejected("journal unavailable")
         }
+        if (!attachEvidence(ticket, offer, buyerId)) return@mutate TradeResult.Rejected("journal unavailable")
 
         // Reserve first so a reentrant/double purchase cannot observe the offer as available.
         val reserved = offers.remove(offerId)
@@ -198,6 +220,11 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.BEFORE_POKEMON_DELIVERY, error, "journal persistence failed before pokemon delivery")
         }
+        val deliveryEntry = try {
+            ledger?.open(buyerId, reserved.pokemon.pokemonId, ticket.operationId, ReconcileKind.DELIVERED, reserved.pokemon)
+        } catch (error: Exception) {
+            return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.BEFORE_POKEMON_DELIVERY, error, "reconciliation entry failed before pokemon delivery")
+        }
         val delivered = try {
             pokemon.deliver(ticket.operationId, buyerId, reserved.pokemon)
         } catch (error: Exception) {
@@ -206,10 +233,13 @@ class TradeEngine(
         }
         when (delivered) {
             PokemonMutation.Applied -> {
-                journal.stage(ticket, TradeStage.POKEMON_DELIVERED)
+                stageAfterEffect(ticket, TradeStage.POKEMON_DELIVERED)?.let {
+                    return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.POKEMON_DELIVERED, it, "journal persistence failed after pokemon delivery (already delivered; verify before restoring)")
+                }
                 faultHook(TradeStage.POKEMON_DELIVERED)
             }
             is PokemonMutation.Rejected -> {
+                closeQuietly(deliveryEntry)
                 // Delivery is known not to have happened. Compensate the already-applied payment,
                 // then restore the reserved offer. Any uncertain/failed compensation must quarantine.
                 val refunded = try {
@@ -255,7 +285,9 @@ class TradeEngine(
             return@mutate TradeResult.Quarantined(ticket.operationId, "seller proceeds persistence failed")
         }
 
-        journal.stage(ticket, TradeStage.PROCEEDS_CREDITED)
+        stageAfterEffect(ticket, TradeStage.PROCEEDS_CREDITED)?.let {
+            return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.PROCEEDS_CREDITED, it, "journal persistence failed after proceeds credit (pokemon already delivered)")
+        }
         faultHook(TradeStage.PROCEEDS_CREDITED)
 
         try {
@@ -276,9 +308,13 @@ class TradeEngine(
             return@mutate TradeResult.Quarantined(ticket.operationId, "history persistence failed")
         }
 
-        journal.stage(ticket, TradeStage.HISTORY_APPENDED)
+        stageAfterEffect(ticket, TradeStage.HISTORY_APPENDED)?.let {
+            return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.HISTORY_APPENDED, it, "journal persistence failed after history append (trade already complete)")
+        }
         faultHook(TradeStage.HISTORY_APPENDED)
-        journal.stage(ticket, TradeStage.RUNTIME_COMPLETE)
+        stageAfterEffect(ticket, TradeStage.RUNTIME_COMPLETE)?.let {
+            return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.RUNTIME_COMPLETE, it, "journal persistence failed at runtime-complete (trade already complete)")
+        }
         journal.complete(ticket)
         TradeResult.Success(reserved)
     }
@@ -290,41 +326,57 @@ class TradeEngine(
             return@mutateClaim ClaimResult.Rejected("proceeds availability check failed")
         }
         if (amount <= 0) return@mutateClaim ClaimResult.Rejected("no proceeds available")
+        val capacity = try {
+            economy.depositCapacity(ownerId, key.currency)
+        } catch (error: Exception) {
+            return@mutateClaim ClaimResult.Rejected("economy availability check failed")
+        }
+        /* A full wallet takes what fits; the rest stays pending instead of blocking the whole claim. */
+        val payable = minOf(amount, capacity)
+        if (payable <= 0) return@mutateClaim ClaimResult.Rejected("wallet full")
 
         val ticket = try {
             journal.begin(TradeOperation.CLAIM, ownerId,ownerId,"JUGADOR")
         } catch (error: Exception) {
             return@mutateClaim ClaimResult.Rejected("journal unavailable")
         }
+        /* Phase and amount are durable before the balance is touched, so a crash during debit leaves evidence. */
+        try {
+            journal.attach(ticket, claimEvidence(ticket, ownerId, key, payable))
+        } catch (error: Exception) {
+            LOG.error("GTS ticket {} could not persist the claim amount; nothing was changed", ticket.operationId, error)
+            abortQuietly(ticket, "claim evidence could not be persisted; nothing was changed: ${error.javaClass.simpleName}")
+            return@mutateClaim ClaimResult.Rejected("journal unavailable")
+        }
         // Reserve internally first. A second/reentrant claim can no longer see this balance.
         try {
-            proceeds.debit(ownerId, key, amount)
+            proceeds.debit(ownerId, key, payable)
         } catch (error: Exception) {
             journal.quarantine(ticket, "proceeds reservation failed: ${error.javaClass.simpleName}")
             return@mutateClaim ClaimResult.Quarantined(ticket.operationId, "proceeds reservation failed")
         }
-        journal.stage(ticket, TradeStage.PROCEEDS_RESERVED)
+        stageAfterEffect(ticket, TradeStage.PROCEEDS_RESERVED)?.let { return@mutateClaim claimJournalFailure(ticket, ownerId, key, payable, it, TradeStage.PROCEEDS_RESERVED) }
         faultHook(TradeStage.PROCEEDS_RESERVED)
-        journal.stage(ticket, TradeStage.BEFORE_PAYMENT)
+        stageAfterEffect(ticket, TradeStage.BEFORE_PAYMENT)?.let { return@mutateClaim claimJournalFailure(ticket, ownerId, key, payable, it, TradeStage.BEFORE_PAYMENT) }
 
         val deposited = try {
-            economy.deposit(ticket.operationId, ownerId, key.currency, amount)
+            economy.deposit(ticket.operationId, ownerId, key.currency, payable)
         } catch (error: Exception) {
             journal.quarantine(ticket, "claim payment adapter threw after proceeds reservation: ${error.javaClass.simpleName}")
             return@mutateClaim ClaimResult.Quarantined(ticket.operationId, "claim payment outcome uncertain")
         }
         return@mutateClaim when (deposited) {
             EconomyResult.Applied -> {
-                journal.stage(ticket, TradeStage.PAYMENT_APPLIED)
+                stageAfterEffect(ticket, TradeStage.PAYMENT_APPLIED)?.let { return@mutateClaim claimJournalFailure(ticket, ownerId, key, payable, it, TradeStage.PAYMENT_APPLIED) }
                 faultHook(TradeStage.PAYMENT_APPLIED)
-                journal.stage(ticket, TradeStage.RUNTIME_COMPLETE)
+                stageAfterEffect(ticket, TradeStage.RUNTIME_COMPLETE)?.let { return@mutateClaim claimJournalFailure(ticket, ownerId, key, payable, it, TradeStage.RUNTIME_COMPLETE) }
                 journal.complete(ticket)
-                ClaimResult.Success(amount, key)
+                ClaimResult.Success(payable, key)
             }
             is EconomyResult.Rejected -> {
                 // Known non-application: restoring our reserved proceeds is safe.
                 try {
-                    proceeds.credit(ownerId, key, amount)
+                    proceeds.credit(ownerId, key, payable)
                 } catch (error: Exception) {
                     journal.quarantine(ticket, "claim deposit rejected but proceeds restoration failed: ${error.javaClass.simpleName}")
                     return@mutateClaim ClaimResult.Quarantined(ticket.operationId, "proceeds restoration failed")
@@ -349,6 +401,7 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate TradeResult.Rejected("journal unavailable")
         }
+        if (!attachEvidence(ticket, offer, null)) return@mutate TradeResult.Rejected("journal unavailable")
         val removed = offers.remove(offerId)
         if (removed == null) {
             journal.abort(ticket, "offer disappeared before withdrawal reservation; no external side effect")
@@ -360,6 +413,11 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate restoreOrDump(ticket, removed, null, TradeStage.BEFORE_POKEMON_DELIVERY, error, "journal persistence failed before pokemon return")
         }
+        val deliveryEntry = try {
+            ledger?.open(ownerId, removed.pokemon.pokemonId, ticket.operationId, ReconcileKind.DELIVERED, removed.pokemon)
+        } catch (error: Exception) {
+            return@mutate restoreOrDump(ticket, removed, null, TradeStage.BEFORE_POKEMON_DELIVERY, error, "reconciliation entry failed before pokemon return")
+        }
         val delivered = try {
             pokemon.deliver(ticket.operationId, ownerId, removed.pokemon)
         } catch (error: Exception) {
@@ -368,12 +426,17 @@ class TradeEngine(
         }
         when (delivered) {
             PokemonMutation.Applied -> {
-                journal.stage(ticket, TradeStage.POKEMON_DELIVERED)
-                journal.stage(ticket, TradeStage.RUNTIME_COMPLETE)
+                stageAfterEffect(ticket, TradeStage.POKEMON_DELIVERED)?.let {
+                    return@mutate dumpAndQuarantine(ticket, removed, null, TradeStage.POKEMON_DELIVERED, it, "journal persistence failed after pokemon return (already delivered; verify before restoring)")
+                }
+                stageAfterEffect(ticket, TradeStage.RUNTIME_COMPLETE)?.let {
+                    return@mutate dumpAndQuarantine(ticket, removed, null, TradeStage.RUNTIME_COMPLETE, it, "journal persistence failed at runtime-complete (pokemon already returned)")
+                }
                 journal.complete(ticket)
                 TradeResult.Success(removed)
             }
             is PokemonMutation.Rejected -> {
+                closeQuietly(deliveryEntry)
                 // Delivery is known not to have happened, so restoring the offer is safe.
                 try {
                     offers.add(removed)
@@ -390,6 +453,66 @@ class TradeEngine(
             }
         }
     }
+
+    /** Serialized Pokemon and price go to the journal before the offer leaves the book; false means nothing was touched. */
+    private fun attachEvidence(ticket: JournalTicket, offer: TradeOffer, buyerId: UUID?): Boolean = try {
+        journal.attach(ticket, RecoveryRecord(ticket, TradeStage.PREPARED, offer, buyerId, offer.owner.playerId, Instant.now(clock), "in transit").toJson())
+        true
+    } catch (error: Exception) {
+        LOG.error("GTS ticket {} could not persist in-transit evidence; nothing was changed", ticket.operationId, error)
+        abortQuietly(ticket, "in-transit evidence could not be persisted; nothing was changed: ${error.javaClass.simpleName}")
+        false
+    }
+
+    /** Journal write after an external effect: returns the failure instead of throwing so the caller can dump evidence. */
+    /** Offers that failed to return (storage full...) are not retried for a while, so the journal does not fill with attempts. */
+    private val returnRetryAfter = HashMap<OfferId, Instant>()
+
+    /**
+     * Gives expired offers back to their owners through the normal withdraw path (journal, evidence, delivery).
+     * Offline owners are skipped and keep the offer pending until they connect. Server thread only.
+     */
+    fun returnExpired(isOnline: (UUID) -> Boolean, limit: Int): List<TradeOffer> {
+        check(mutationThreadCheck()) { "TradeEngine mutation attempted outside the authorized server thread" }
+        val now = Instant.now(clock)
+        returnRetryAfter.values.removeIf { it.isBefore(now) }
+        val returned = mutableListOf<TradeOffer>()
+        var attempts = 0
+        for (offer in offers.all()) {
+            if (attempts >= limit) break
+            if (offer.stateAt(now) == OfferState.CURRENT || offer.id in returnRetryAfter || !isOnline(offer.owner.playerId)) continue
+            attempts++
+            when (withdraw(offer.owner.playerId, offer.id)) {
+                is TradeResult.Success -> returned += offer
+                is TradeResult.Rejected -> returnRetryAfter[offer.id] = now.plus(RETURN_RETRY)
+                is TradeResult.Quarantined -> break
+            }
+        }
+        return returned
+    }
+
+    private fun closeQuietly(seq: Long?) {
+        if (seq == null) return
+        try { ledger?.close(seq) } catch (error: Exception) { LOG.error("GTS could not close reconciliation entry {}", seq, error) }
+    }
+
+    private fun stageAfterEffect(ticket: JournalTicket, stage: TradeStage): Exception? =
+        try { journal.stage(ticket, stage); null } catch (error: Exception) { error }
+
+    private fun claimJournalFailure(ticket: JournalTicket, ownerId: UUID, key: ProceedsKey, amount: Long, cause: Exception, stage: TradeStage): ClaimResult {
+        LOG.error("GTS ticket {} stage {} journal failed during claim of {} {} for {}; evidence needs review",
+            ticket.operationId, stage, amount, key.currency, ownerId, cause)
+        quarantineQuietly(ticket, "claim journal persistence failed at $stage: ${cause.javaClass.simpleName}")
+        return ClaimResult.Quarantined(ticket.operationId, "claim journal persistence failed")
+    }
+
+    private fun claimEvidence(ticket: JournalTicket, ownerId: UUID, key: ProceedsKey, amount: Long): String =
+        com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(linkedMapOf(
+            "formatVersion" to 1, "ticket" to ticket.operationId.toString(), "operation" to ticket.operation.name,
+            "phase" to "BEFORE_PROCEEDS_DEBIT", "ownerId" to ownerId.toString(),
+            "price" to mapOf("adapter" to key.adapter, "currency" to key.currency, "amount" to amount),
+            "timestamp" to Instant.now(clock).toString()
+        ))
 
     private fun restoreOrDump(
         ticket: JournalTicket, offer: TradeOffer, buyerId: UUID?, stage: TradeStage, cause: Exception, reason: String
@@ -419,6 +542,13 @@ class TradeEngine(
         }
         quarantineQuietly(ticket, reason)
         return TradeResult.Quarantined(ticket.operationId, reason)
+    }
+
+    /** Nothing external happened yet: close the ticket as aborted instead of blocking the market with a quarantine. */
+    private fun abortQuietly(ticket: JournalTicket, reason: String) {
+        try { journal.abort(ticket, reason) } catch (error: Exception) {
+            LOG.error("GTS ticket {} could not be aborted in the journal", ticket.operationId, error)
+        }
     }
 
     private fun quarantineQuietly(ticket: JournalTicket, reason: String) {

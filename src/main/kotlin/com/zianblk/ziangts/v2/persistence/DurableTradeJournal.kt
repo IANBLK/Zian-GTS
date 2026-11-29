@@ -10,13 +10,14 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption.*
 import java.security.MessageDigest
 import java.util.UUID
+import org.slf4j.LoggerFactory
 
 /**
  * Independent V2 append-only WAL adapter.
  * Unresolved entries are evidence: startup must fail closed until reconciled.
  */
 class DurableTradeJournal(private val path: Path) : TradeJournalPort, AutoCloseable {
-    data class Pending(val ticket: JournalTicket, val subjectId: UUID, val stage: TradeStage, val quarantined: Boolean, val reason: String?)
+    data class Pending(val ticket: JournalTicket, val subjectId: UUID, val stage: TradeStage, val quarantined: Boolean, val reason: String?, val payload: String? = null)
     private val gson = Gson()
     private val pending = linkedMapOf<UUID, Pending>()
     private var healthy = true
@@ -41,16 +42,22 @@ class DurableTradeJournal(private val path: Path) : TradeJournalPort, AutoClosea
 
     private val references by lazy { HumanReferences(path.resolveSibling("references.json"),"GTS") }
     var ownerName: (UUID)->String = { "JUGADOR" }
+
+    /** Human references are cosmetic: a failure is logged and never blocks the market. */
+    private inline fun <T> cosmetic(fallback: T, block: () -> T): T = try { block() } catch (error: Exception) {
+        if (!referencesWarned) { referencesWarned = true; LoggerFactory.getLogger("Zian GTS").error("references.json unavailable; the market keeps working without human references", error) }
+        fallback
+    }
+    private var referencesWarned = false
+
     override fun begin(operation:TradeOperation,subjectId:UUID,owner:UUID,ownerName:String):JournalTicket {
         val ticket=begin(operation,subjectId)
-        references.reference(ticket.operationId,owner,if(ownerName=="JUGADOR")this.ownerName(owner) else ownerName)
+        cosmetic(Unit){references.reference(ticket.operationId,owner,if(ownerName=="JUGADOR")this.ownerName(owner) else ownerName)}
         return ticket
     }
-    fun reference(operation:UUID):String {
-        val known=references.entry(operation)
-        return known?.reference() ?: references.reference(operation,UUID(0,0),"LEGADO")
-    }
-    fun referenceOwner(operation:UUID):String=references.entry(operation)?.ownerName() ?: "Propietario por verificar"
+    fun reference(operation:UUID):String =
+        cosmetic("GTS-SIN-REF-"+operation.toString().take(8).uppercase()){ references.entry(operation)?.reference() ?: references.reference(operation,UUID(0,0),"LEGADO") }
+    fun referenceOwner(operation:UUID):String=cosmetic("Propietario por verificar"){ references.entry(operation)?.ownerName() ?: "Propietario por verificar" }
     fun resolveReference(value:String):UUID=references.resolve(value,null)
     fun unresolved(): List<Pending> = pending.values.toList()
     fun blocksTrading(): Boolean = !healthy || pending.isNotEmpty()
@@ -71,6 +78,13 @@ class DurableTradeJournal(private val path: Path) : TradeJournalPort, AutoClosea
         append("stage", JsonObject().apply {
             addProperty("id", ticket.operationId.toString()); addProperty("stage", stage.name)
         })
+    }
+
+    override fun attach(ticket: JournalTicket, payload: String) {
+        check(ticket.operationId in pending)
+        append("payload", JsonObject().apply {
+            addProperty("id", ticket.operationId.toString()); addProperty("payload", payload)
+        }, FRAME_VERSION_PAYLOAD)
     }
 
     override fun complete(ticket: JournalTicket) {
@@ -120,10 +134,10 @@ class DurableTradeJournal(private val path: Path) : TradeJournalPort, AutoClosea
         })
     }
 
-    private fun append(kind: String, data: JsonObject) {
+    private fun append(kind: String, data: JsonObject, version: Int = 2) {
         check(healthy) { "trade journal write failed; requires restart/review" }
         val event = JsonObject().apply {
-            addProperty("version", 2); addProperty("sequence", sequence + 1)
+            addProperty("version", version); addProperty("sequence", sequence + 1)
             addProperty("kind", kind); add("data", data)
         }
         val bytes = gson.toJson(event).toByteArray(Charsets.UTF_8)
@@ -149,7 +163,10 @@ class DurableTradeJournal(private val path: Path) : TradeJournalPort, AutoClosea
             val next = digest(hash, payload.array())
             require(MessageDigest.isEqual(stored.array(), next)) { "V2 journal checksum mismatch" }
             val event = gson.fromJson(String(payload.array(), Charsets.UTF_8), JsonObject::class.java)
-            require(event["version"].asInt == 2 && event["sequence"].asLong == sequence + 1)
+            val version = event["version"].asInt
+            /* Frames v2 (legacy) have no payload frames; v3 adds them. Any other version is rejected. */
+            require((version == 2 || version == FRAME_VERSION_PAYLOAD) && event["sequence"].asLong == sequence + 1)
+            require(version == FRAME_VERSION_PAYLOAD || event["kind"].asString != "payload") { "payload frame requires version 3" }
             apply(event); sequence++; hash = next
         }
     }
@@ -165,6 +182,10 @@ class DurableTradeJournal(private val path: Path) : TradeJournalPort, AutoClosea
             "stage" -> {
                 val id = UUID.fromString(d["id"].asString); val old = pending.getValue(id)
                 pending[id] = old.copy(stage = TradeStage.valueOf(d["stage"].asString))
+            }
+            "payload" -> {
+                val id = UUID.fromString(d["id"].asString); val old = pending.getValue(id)
+                pending[id] = old.copy(payload = d["payload"].asString)
             }
             "quarantine" -> {
                 val id = UUID.fromString(d["id"].asString); val old = pending.getValue(id)
@@ -203,6 +224,7 @@ class DurableTradeJournal(private val path: Path) : TradeJournalPort, AutoClosea
 
     companion object {
         private const val MAX_FRAME = 8 * 1024 * 1024
+        private const val FRAME_VERSION_PAYLOAD = 3
         private fun digest(previous: ByteArray, bytes: ByteArray): ByteArray =
             MessageDigest.getInstance("SHA-256").run { update(previous); digest(bytes) }
     }
