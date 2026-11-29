@@ -61,11 +61,21 @@ class TradeEngine(
             return@mutate TradeResult.Rejected("pokemon ownership check failed")
         } ?: return@mutate TradeResult.Rejected("pokemon is not owned by seller")
 
+        val now = Instant.now(clock)
+        val offer = TradeOffer(
+            OfferId(UUID.randomUUID()),
+            OfferOwner(sellerId, sellerName),
+            payment,
+            envelope,
+            now,
+            now.plus(offerLifetime)
+        )
         val ticket = try {
             journal.begin(TradeOperation.PUBLISH, pokemonId,sellerId,sellerName)
         } catch (error: Exception) {
             return@mutate TradeResult.Rejected("journal unavailable")
         }
+        if (!attachEvidence(ticket, offer, null)) return@mutate TradeResult.Rejected("journal unavailable")
         try {
             journal.stage(ticket, TradeStage.BEFORE_POKEMON_REMOVE)
         } catch (error: Exception) {
@@ -90,15 +100,6 @@ class TradeEngine(
             }
         }
 
-        val now = Instant.now(clock)
-        val offer = TradeOffer(
-            OfferId(UUID.randomUUID()),
-            OfferOwner(sellerId, sellerName),
-            payment,
-            envelope,
-            now,
-            now.plus(offerLifetime)
-        )
         try {
             offers.add(offer)
         } catch (error: Exception) {
@@ -147,6 +148,7 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate TradeResult.Rejected("journal unavailable")
         }
+        if (!attachEvidence(ticket, offer, buyerId)) return@mutate TradeResult.Rejected("journal unavailable")
 
         // Reserve first so a reentrant/double purchase cannot observe the offer as available.
         val reserved = offers.remove(offerId)
@@ -349,6 +351,7 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate TradeResult.Rejected("journal unavailable")
         }
+        if (!attachEvidence(ticket, offer, null)) return@mutate TradeResult.Rejected("journal unavailable")
         val removed = offers.remove(offerId)
         if (removed == null) {
             journal.abort(ticket, "offer disappeared before withdrawal reservation; no external side effect")
@@ -389,6 +392,16 @@ class TradeEngine(
                 TradeResult.Quarantined(ticket.operationId, delivered.reason)
             }
         }
+    }
+
+    /** Serialized Pokemon and price go to the journal before the offer leaves the book; false means nothing was touched. */
+    private fun attachEvidence(ticket: JournalTicket, offer: TradeOffer, buyerId: UUID?): Boolean = try {
+        journal.attach(ticket, RecoveryRecord(ticket, TradeStage.PREPARED, offer, buyerId, offer.owner.playerId, Instant.now(clock), "in transit").toJson())
+        true
+    } catch (error: Exception) {
+        LOG.error("GTS ticket {} could not persist in-transit evidence; nothing was changed", ticket.operationId, error)
+        quarantineQuietly(ticket, "in-transit evidence could not be persisted: ${error.javaClass.simpleName}")
+        false
     }
 
     private fun restoreOrDump(

@@ -72,6 +72,7 @@ object ZianGtsV2Runtime {
                     "Zian GTS V2 trading blocked: {} unresolved transaction(s). Inspect recovery evidence before resolving.",
                     journal.unresolved().size
                 )
+                dumpWalEvidence(root.resolve("recovery"), journal)
                 return
             }
             val pokemon = CobblemonPokemonPort(server)
@@ -135,6 +136,16 @@ object ZianGtsV2Runtime {
             try { blocked.close() } catch (error: Exception) {
                 ZianGts.LOGGER.error("Zian GTS V2 blocked journal close failed", error)
             }
+        }
+    }
+
+    /** Copies the in-transit Pokemon/price recorded in the WAL to readable files; failures only log. */
+    internal fun dumpWalEvidence(dir: java.nio.file.Path, journal: DurableTradeJournal) {
+        val store = com.zianblk.ziangts.v2.persistence.FileRecoveryStore(dir)
+        journal.unresolved().forEach { pending ->
+            val payload = pending.payload ?: return@forEach
+            try { store.dumpEvidence(pending.ticket.operationId, payload) }
+            catch (error: Exception) { ZianGts.LOGGER.error("Could not write WAL evidence for {}", pending.ticket.operationId, error) }
         }
     }
 

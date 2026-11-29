@@ -33,6 +33,25 @@ class DurableTradeJournalTest {
         DurableTradeJournal(path).use { assertFalse(it.blocksTrading()) }
     }
 
+    @Test fun inTransitPayloadSurvivesRestartAndLegacyFramesStillReplay() {
+        val path = dir.resolve("transactions-v2.wal")
+        val id: UUID
+        DurableTradeJournal(path).use { j ->
+            val legacy = j.begin(TradeOperation.PURCHASE, UUID.randomUUID())
+            j.complete(legacy)
+            val t = j.begin(TradeOperation.WITHDRAW, UUID.randomUUID())
+            id = t.operationId
+            j.attach(t, "{\"nbt\":\"x\"}")
+            j.stage(t, TradeStage.BEFORE_POKEMON_DELIVERY)
+        }
+        DurableTradeJournal(path).use { j ->
+            val pending = j.unresolved().single()
+            assertEquals(id, pending.ticket.operationId)
+            assertEquals("{\"nbt\":\"x\"}", pending.payload)
+            assertEquals(TradeStage.BEFORE_POKEMON_DELIVERY, pending.stage)
+        }
+    }
+
     @Test fun incompleteOperationSurvivesAndBlocks() {
         val path = dir.resolve("transactions-v2.wal")
         val id: UUID
