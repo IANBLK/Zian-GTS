@@ -275,5 +275,9 @@
   "ziangts.alert.blocked": "Zian GTS: el mercado se ha bloqueado con %s operaciones pendientes de revisión. Usa /ZianGTS recovery.",
   "ziangts.net.expired_returned": "Tu anuncio de %s ha caducado y el Pokémon ha vuelto a ti.",
   "ziangts.reason.market_full": "El mercado está lleno ahora mismo. Inténtalo más tarde.",
-  "ziangts.reason.price_out_of_range": "El precio queda fuera del rango permitido por el servidor."
+  "ziangts.reason.price_out_of_range": "El precio queda fuera del rango permitido por el servidor.",
+  "ziangts.reconcile.duplicate_removed": "Tras una caída del servidor se ha retirado de tu almacenamiento un Pokémon duplicado del GTS.",
+  "ziangts.reconcile.restored": "Tras una caída del servidor se te ha vuelto a entregar tu Pokémon %s del GTS.",
+  "ziangts.reconcile.pending": "Tu Pokémon %s del GTS sigue pendiente de entrega: libera espacio en tu PC y vuelve a conectarte.",
+  "ziangts.reconcile.audit": "[ZIAN-AUDIT] GTS reconciliación %s: jugador %s, Pokémon %s"
 }

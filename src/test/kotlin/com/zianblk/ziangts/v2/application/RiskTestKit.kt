@@ -68,6 +68,8 @@ class FakePokemon(val log: Log, val owned: MutableMap<UUID, PokemonEnvelope> = m
         deliveries++; log.events += "pokemon.deliver"; owned[pokemon.pokemonId] = pokemon; return PokemonMutation.Applied
     }
     override fun owns(playerId: UUID, pokemonId: UUID) = pokemonId in owned
+    override fun removeAnywhere(operationId: UUID, playerId: UUID, pokemonId: UUID): PokemonMutation =
+        if (owned.remove(pokemonId) != null) PokemonMutation.Applied else PokemonMutation.Rejected("pokemon_not_found")
 }
 
 class MemoryRecovery : RecoveryPort {

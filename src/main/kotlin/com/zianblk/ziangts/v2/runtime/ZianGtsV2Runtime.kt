@@ -31,13 +31,16 @@ object ZianGtsV2Runtime {
         val journal: DurableTradeJournal,
         val engine: TradeEngine,
         val history: DurableHistoryStore,
-        val pokemon: CobblemonPokemonPort
+        val pokemon: CobblemonPokemonPort,
+        val reconciler: com.zianblk.ziangts.v2.application.Reconciler
     )
 
     @Volatile private var context: Context? = null
     @Volatile private var blockedJournal: DurableTradeJournal? = null
     @Volatile private var blockedReason: String? = "V2 runtime not started"
     @Volatile private var ownerServer: MinecraftServer? = null
+    @Volatile private var ledger: com.zianblk.ziangts.v2.persistence.DurableReconciliationLedger? = null
+    private const val OPEN_ENTRIES_WARN = 1000
 
     @Synchronized
     fun start(server: MinecraftServer) {
@@ -79,6 +82,9 @@ object ZianGtsV2Runtime {
                 return
             }
             val pokemon = CobblemonPokemonPort(server)
+            val opened = com.zianblk.ziangts.v2.persistence.DurableReconciliationLedger(root.resolve("reconciliation-v1.log"))
+            ledger = opened
+            if (opened.openCount() > OPEN_ENTRIES_WARN) ZianGts.LOGGER.warn("[ZIAN-AUDIT] {} open GTS reconciliation entries; check for crashes or stuck players", opened.openCount())
             val economy = AvecoinsEconomyPort()
             history = DurableHistoryStore(root.resolve("history-v2.wal"))
             val engine = TradeEngine(
@@ -95,14 +101,18 @@ object ZianGtsV2Runtime {
                 minPrice = settings.minPrice,
                 maxPrice = settings.maxPrice,
                 mutationThreadCheck = { server.isSameThread },
-                recovery = com.zianblk.ziangts.v2.persistence.FileRecoveryStore(root.resolve("recovery"))
+                recovery = com.zianblk.ziangts.v2.persistence.FileRecoveryStore(root.resolve("recovery")),
+                ledger = opened
             )
-            context = Context(market, journal, engine, history, pokemon)
+            val reconciler = com.zianblk.ziangts.v2.application.Reconciler(opened, pokemon, market) { onReconciled(server, it) }
+            context = Context(market, journal, engine, history, pokemon, reconciler)
             blockedJournal = null
             blockedReason = null
             ZianGts.LOGGER.info("Zian GTS V2 runtime ready at {} with AVECOINS {}", root, avecoinsVersion)
         } catch (error: Exception) {
             context = null
+            try { ledger?.close() } catch (closeError: Exception) { error.addSuppressed(closeError) }
+            ledger = null
             // Preserve an opened journal for recovery visibility and to retain single ownership
             // of its file lock. Other partially opened resources are closed independently.
             if (journal != null) {
@@ -132,6 +142,10 @@ object ZianGtsV2Runtime {
         blockedJournal = null
         blockedReason = "V2 runtime stopped"
         ownerServer = null
+        ledger?.let {
+            try { it.cleanStop(); it.close() } catch (error: Exception) { ZianGts.LOGGER.error("Zian GTS reconciliation log close failed", error) }
+        }
+        ledger = null
         if (current != null) {
             val closeFailure = closeRuntimeResources(current.history, current.journal)
             if (closeFailure == null) {
@@ -179,6 +193,27 @@ object ZianGtsV2Runtime {
                 Component.translatable("ziangts.net.expired_returned", offer.pokemon.species.substringAfter(':'))))
         }
         checkQuarantine(server)
+    }
+
+    /** Player connected: check their real store against the entries of a crashed session, before they can act. */
+    fun reconcileLogin(player: net.minecraft.server.level.ServerPlayer) {
+        val current = context ?: return
+        try { current.reconciler.onLogin(player.uuid) }
+        catch (error: Exception) { ZianGts.LOGGER.error("[ZIAN-AUDIT] reconciliation failed for {}", player.scoreboardName, error) }
+    }
+
+    private fun onReconciled(server: MinecraftServer, outcome: com.zianblk.ziangts.v2.application.Reconciler.Outcome) {
+        val target = server.playerList.getPlayer(outcome.player)
+        val species = outcome.species?.substringAfter(':') ?: ""
+        val mine = when (outcome.action) {
+            com.zianblk.ziangts.v2.application.Reconciler.Action.DUPLICATE_REMOVED -> Component.translatable("ziangts.reconcile.duplicate_removed")
+            com.zianblk.ziangts.v2.application.Reconciler.Action.REDELIVERED -> Component.translatable("ziangts.reconcile.restored", species)
+            com.zianblk.ziangts.v2.application.Reconciler.Action.REDELIVERY_PENDING -> Component.translatable("ziangts.reconcile.pending", species)
+        }
+        target?.sendSystemMessage(com.zianblk.ziangts.Messages.format(mine.withStyle(ChatFormatting.YELLOW)))
+        val audit = Component.translatable("ziangts.reconcile.audit", outcome.action.name, target?.scoreboardName ?: outcome.player.toString(), outcome.pokemon.toString()).withStyle(ChatFormatting.RED)
+        server.playerList.players.filter { GtsPermissions.allows(it, "admin.recovery", it.hasPermissions(2)) }
+            .forEach { it.sendSystemMessage(com.zianblk.ziangts.Messages.format(audit)) }
     }
 
     /** Called when a player joins: admins who connect after the block also get the alert. */

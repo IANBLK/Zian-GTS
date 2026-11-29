@@ -39,7 +39,8 @@ class TradeEngine(
     private val offerLifetime: Duration = Duration.ofHours(48),
     private val faultHook: (TradeStage) -> Unit = {},
     private val mutationThreadCheck: () -> Boolean = { true },
-    private val recovery: RecoveryPort? = null
+    private val recovery: RecoveryPort? = null,
+    private val ledger: ReconciliationPort? = null
 ) {
     init {
         require(maxOffersPerPlayer > 0 && maxTotalOffers > 0)
@@ -90,6 +91,13 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate TradeResult.Quarantined(ticket.operationId, "journal persistence failed before pokemon removal")
         }
+        val removalEntry = try {
+            ledger?.open(sellerId, pokemonId, ticket.operationId, ReconcileKind.REMOVED, null)
+        } catch (error: Exception) {
+            LOG.error("GTS ticket {} could not note the removal for crash reconciliation; nothing was changed", ticket.operationId, error)
+            quarantineQuietly(ticket, "reconciliation entry failed before pokemon removal: ${error.javaClass.simpleName}")
+            return@mutate TradeResult.Rejected("journal unavailable")
+        }
         val removed = try {
             pokemon.removeOwned(ticket.operationId, sellerId, pokemonId)
         } catch (error: Exception) {
@@ -101,6 +109,7 @@ class TradeEngine(
                 return@mutate dumpAndQuarantine(ticket, offer, null, TradeStage.POKEMON_REMOVED, it, "journal persistence failed after pokemon removal")
             }
             is PokemonMutation.Rejected -> {
+                closeQuietly(removalEntry)
                 // Rejected means the adapter knows removal did not happen.
                 journal.abort(ticket, "pokemon removal rejected with no external side effect: ${removed.reason}")
                 return@mutate TradeResult.Rejected(removed.reason)
@@ -211,6 +220,11 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.BEFORE_POKEMON_DELIVERY, error, "journal persistence failed before pokemon delivery")
         }
+        val deliveryEntry = try {
+            ledger?.open(buyerId, reserved.pokemon.pokemonId, ticket.operationId, ReconcileKind.DELIVERED, reserved.pokemon)
+        } catch (error: Exception) {
+            return@mutate dumpAndQuarantine(ticket, reserved, buyerId, TradeStage.BEFORE_POKEMON_DELIVERY, error, "reconciliation entry failed before pokemon delivery")
+        }
         val delivered = try {
             pokemon.deliver(ticket.operationId, buyerId, reserved.pokemon)
         } catch (error: Exception) {
@@ -225,6 +239,7 @@ class TradeEngine(
                 faultHook(TradeStage.POKEMON_DELIVERED)
             }
             is PokemonMutation.Rejected -> {
+                closeQuietly(deliveryEntry)
                 // Delivery is known not to have happened. Compensate the already-applied payment,
                 // then restore the reserved offer. Any uncertain/failed compensation must quarantine.
                 val refunded = try {
@@ -398,6 +413,11 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutate restoreOrDump(ticket, removed, null, TradeStage.BEFORE_POKEMON_DELIVERY, error, "journal persistence failed before pokemon return")
         }
+        val deliveryEntry = try {
+            ledger?.open(ownerId, removed.pokemon.pokemonId, ticket.operationId, ReconcileKind.DELIVERED, removed.pokemon)
+        } catch (error: Exception) {
+            return@mutate restoreOrDump(ticket, removed, null, TradeStage.BEFORE_POKEMON_DELIVERY, error, "reconciliation entry failed before pokemon return")
+        }
         val delivered = try {
             pokemon.deliver(ticket.operationId, ownerId, removed.pokemon)
         } catch (error: Exception) {
@@ -416,6 +436,7 @@ class TradeEngine(
                 TradeResult.Success(removed)
             }
             is PokemonMutation.Rejected -> {
+                closeQuietly(deliveryEntry)
                 // Delivery is known not to have happened, so restoring the offer is safe.
                 try {
                     offers.add(removed)
@@ -468,6 +489,11 @@ class TradeEngine(
             }
         }
         return returned
+    }
+
+    private fun closeQuietly(seq: Long?) {
+        if (seq == null) return
+        try { ledger?.close(seq) } catch (error: Exception) { LOG.error("GTS could not close reconciliation entry {}", seq, error) }
     }
 
     private fun stageAfterEffect(ticket: JournalTicket, stage: TradeStage): Exception? =
