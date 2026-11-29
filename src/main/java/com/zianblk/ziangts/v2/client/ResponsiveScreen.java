@@ -44,7 +44,7 @@ public abstract class ResponsiveScreen extends Screen {
     return (int) Math.ceil(contentBottom * (double) guiHeight / Math.max(1, guiHeight - HOTBAR_CLEARANCE)) + 2;
   }
 
-  protected static final int HOTBAR_CLEARANCE = 28;
+  protected static final int HOTBAR_CLEARANCE = 35;
 
   protected void renderCanvas(GuiGraphics graphics, int mouseX, int mouseY, float partial) { renderWidgets(graphics,mouseX,mouseY,partial); }
 

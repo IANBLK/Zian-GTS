@@ -37,8 +37,8 @@ class PublishOfferScreen(private val parent: Screen) : ResponsiveScreen(Componen
         }
         pokemonButton=addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.b6057fa91bec", "Elegir del equipo")){cyclePokemon()}.bounds(left+18,top+194,194,20).build())
         currencyButton=addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.3a724b648064", "Moneda")){cycleCurrency()}.bounds(left+254,top+84,164,20).build())
-        confirmButton=addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.9df643f06945", "Publicar")){publish()}.bounds(left+254,top+239,79,20).build())
-        addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.84a715a785a9", "Volver")){minecraft?.setScreen(parent)}.bounds(left+339,top+239,79,20).build())
+        confirmButton=addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.9df643f06945", "Publicar")){publish()}.bounds(left+254,top+239,76,20).build())
+        addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.84a715a785a9", "Volver")){minecraft?.setScreen(parent)}.bounds(left+341,top+239,77,20).build())
         confirmArmed=false
         clearConfirm()
         // Baseline once: resizing must not discard an in-flight result.

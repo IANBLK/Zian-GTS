@@ -212,7 +212,7 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
 
     override fun renderCanvas(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         ZianGtsTheme.background(graphics, width, height)
-        graphics.drawCenteredString(font, title, width / 2, guiPx(6), 0xFFF7E4A6.toInt())
+        graphics.drawCenteredString(font, title, width / 2, guiPx(8), 0xFFF7E4A6.toInt())
 
         val response = state.response
         if (state.loading && response == null) {
