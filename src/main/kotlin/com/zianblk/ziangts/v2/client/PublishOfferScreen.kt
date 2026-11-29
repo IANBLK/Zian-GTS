@@ -25,7 +25,7 @@ class PublishOfferScreen(private val parent: Screen) : ResponsiveScreen(Componen
     private var confirmButton: Button? = null
 
     override fun init() {
-        fitViewport(600,390)
+        fitViewport(600,maxOf(390,Math.ceil(274.0*minecraft!!.window.guiScaledHeight/maxOf(1,minecraft!!.window.guiScaledHeight-2*HOTBAR_CLEARANCE)).toInt()+2))
         val left=(width-440)/2;val top=(height-274)/2
         val previousPrice=priceBox?.value.orEmpty()
         priceBox = EditBox(font,left+254,top+131,164,20,Component.translatableWithFallback("ui.ziangts.18e0707ea726", "Precio")).also {
