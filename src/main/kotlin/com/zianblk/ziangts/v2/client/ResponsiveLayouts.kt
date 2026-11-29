@@ -25,7 +25,7 @@ internal data class MarketLayout(
             val gap = 7
             val available = (width - margin * 2).coerceAtLeast(132)
             val footerY = height - 30
-            val top = 84
+            val top = 90
 
             // Keep the market grid clear of the pagination controls. Cards are deliberately
             // compact and nearly fixed; GUI scaling already changes the logical canvas.

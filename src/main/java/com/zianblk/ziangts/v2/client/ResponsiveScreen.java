@@ -29,6 +29,23 @@ public abstract class ResponsiveScreen extends Screen {
     height = layout.height();
   }
 
+  /** Canvas pixels that span the given real GUI pixels at the current fit scale. */
+  protected final int guiPx(int px) {
+    return (int) Math.ceil(px / layout.scale());
+  }
+
+  /** Top of a 20 px control row that clears the vanilla hotbar plus a 6 GUI px margin. */
+  protected final int bottomRowY() {
+    return height - guiPx(HOTBAR_CLEARANCE) - 20;
+  }
+
+  /** Smallest canvas height that keeps contentBottom above the hotbar clearance. */
+  protected static int minHeightFor(int contentBottom, int guiHeight) {
+    return (int) Math.ceil(contentBottom * (double) guiHeight / Math.max(1, guiHeight - HOTBAR_CLEARANCE)) + 2;
+  }
+
+  protected static final int HOTBAR_CLEARANCE = 28;
+
   protected void renderCanvas(GuiGraphics graphics, int mouseX, int mouseY, float partial) { renderWidgets(graphics,mouseX,mouseY,partial); }
 
   protected final void renderWidgets(GuiGraphics g, int x, int y, float partial) {

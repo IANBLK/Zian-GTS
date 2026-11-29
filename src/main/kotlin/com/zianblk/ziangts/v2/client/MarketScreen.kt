@@ -18,6 +18,8 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.item.ItemStack
 import org.joml.Quaternionf
 
+private const val MARKET_CONTENT_BOTTOM = 419
+
 class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.ziangts.47e7e9085cc1", "Zian GTS")) {
     private var searchQuery=""
     private var initialized=false
@@ -35,7 +37,7 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
     private val previewStates = mutableMapOf<UUID, FloatingState>()
 
     override fun init() {
-        fitViewport(640,440)
+        fitViewport(640,maxOf(440,minHeightFor(MARKET_CONTENT_BOTTOM,minecraft!!.window.guiScaledHeight)))
         super.init()
         if(!initialized){
             observedActionRevision=V2MarketClientState.actionRevision()
@@ -43,10 +45,10 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
         }
         actionButtons.clear()
 
-        addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.4b0816bbd5e9", "Cerrar")){onClose()}.bounds(width-76,18,64,20).build())
+        addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.4b0816bbd5e9", "Cerrar")){onClose()}.bounds(width-76,23,64,20).build())
         val compact = width < 600
-        val row1Y = 18
-        val row2Y = 41
+        val row1Y = 23
+        val row2Y = 46
         val primaryW = if (compact) 86 else 100
         val smallW = if (compact) 68 else 75
         val primaryGap = 5
@@ -106,11 +108,11 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
                 .build()
         )
 
-        val search=addRenderableWidget(net.minecraft.client.gui.components.EditBox(font,width/2-110,64,180,16,Component.translatableWithFallback("ui.ziangts.89df234cef3a", "Buscar especie o vendedor")))
+        val search=addRenderableWidget(net.minecraft.client.gui.components.EditBox(font,width/2-110,69,180,16,Component.translatableWithFallback("ui.ziangts.89df234cef3a", "Buscar especie o vendedor")))
         search.setMaxLength(64);search.value=searchQuery;search.setHint(Component.translatableWithFallback("ui.ziangts.1d58c9f3fe44", "Especie o vendedor…"));search.setResponder{searchQuery=it}
-        addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.a62405e2cefb", "Buscar")){state=state.copy(page=1);requestCurrent()}.bounds(width/2+76,63,60,18).build())
+        addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.a62405e2cefb", "Buscar")){state=state.copy(page=1);requestCurrent()}.bounds(width/2+76,68,60,18).build())
         refreshControls()
-        val layout = MarketLayout.calculate(width, height)
+        val layout = marketLayout()
         previousButton = addRenderableWidget(
             GtsButton.create(Component.literal("<")) {
                 val next = state.previousPage()
@@ -134,11 +136,14 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
         if(!state.loading)requestCurrent()
     }
 
+    /** Footer row sits above the vanilla hotbar instead of at a fixed offset from the bottom. */
+    private fun marketLayout() = MarketLayout.calculate(width, height).copy(footerY = bottomRowY())
+
     private fun rebuildEntryButtons() {
         actionButtons.forEach { removeWidget(it) }
         actionButtons.clear()
         val response = state.response ?: return
-        val layout = MarketLayout.calculate(width, height)
+        val layout = marketLayout()
         val cardW = layout.cardWidth
         val cardH = layout.cardHeight
 
@@ -207,7 +212,7 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
 
     override fun renderCanvas(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {
         ZianGtsTheme.background(graphics, width, height)
-        graphics.drawCenteredString(font, title, width / 2, 6, 0xFFF7E4A6.toInt())
+        graphics.drawCenteredString(font, title, width / 2, guiPx(6), 0xFFF7E4A6.toInt())
 
         val response = state.response
         if (state.loading && response == null) {
@@ -221,15 +226,15 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
             return
         }
 
+        val layout = marketLayout()
         graphics.drawCenteredString(
             font,
             UiText.pageCounter(response.page, response.totalPages),
             width / 2,
-            height-43,
+            layout.footerY + 6,
             0xCCCCCC
         )
 
-        val layout = MarketLayout.calculate(width, height)
         val cardW = layout.cardWidth
         val cardH = layout.cardHeight
 
@@ -348,7 +353,7 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
         if (super.canvasMouseClicked(mouseX, mouseY, button)) return true
         if (button != 0) return false
         val response = state.response ?: return false
-        val layout = MarketLayout.calculate(width, height)
+        val layout = marketLayout()
         val cardW = layout.cardWidth
         val cardH = layout.cardHeight
 

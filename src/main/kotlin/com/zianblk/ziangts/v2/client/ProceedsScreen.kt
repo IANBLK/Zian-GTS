@@ -21,7 +21,7 @@ class ProceedsScreen(private val parent: Screen) : ResponsiveScreen(Component.tr
         observed = V2MarketClientState.proceedsRevision()
         if(!initialized){observedClaim=V2MarketClientState.claimRevision();initialized=true}
         addRenderableWidget(GtsButton.create(Component.translatableWithFallback("ui.ziangts.84a715a785a9", "Volver")) { minecraft?.setScreen(parent) }
-            .bounds(width / 2 - 45, height - 34, 90, 20).build())
+            .bounds(width / 2 - 45, bottomRowY(), 90, 20).build())
         claimButtons.clear()
         rebuild()
         V2MarketClient.requestProceeds()
