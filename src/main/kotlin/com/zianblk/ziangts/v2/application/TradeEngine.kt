@@ -95,7 +95,7 @@ class TradeEngine(
             ledger?.open(sellerId, pokemonId, ticket.operationId, ReconcileKind.REMOVED, null)
         } catch (error: Exception) {
             LOG.error("GTS ticket {} could not note the removal for crash reconciliation; nothing was changed", ticket.operationId, error)
-            quarantineQuietly(ticket, "reconciliation entry failed before pokemon removal: ${error.javaClass.simpleName}")
+            abortQuietly(ticket, "reconciliation entry failed before pokemon removal; nothing was changed: ${error.javaClass.simpleName}")
             return@mutate TradeResult.Rejected("journal unavailable")
         }
         val removed = try {
@@ -345,7 +345,7 @@ class TradeEngine(
             journal.attach(ticket, claimEvidence(ticket, ownerId, key, payable))
         } catch (error: Exception) {
             LOG.error("GTS ticket {} could not persist the claim amount; nothing was changed", ticket.operationId, error)
-            quarantineQuietly(ticket, "claim evidence could not be persisted: ${error.javaClass.simpleName}")
+            abortQuietly(ticket, "claim evidence could not be persisted; nothing was changed: ${error.javaClass.simpleName}")
             return@mutateClaim ClaimResult.Rejected("journal unavailable")
         }
         // Reserve internally first. A second/reentrant claim can no longer see this balance.
@@ -460,7 +460,7 @@ class TradeEngine(
         true
     } catch (error: Exception) {
         LOG.error("GTS ticket {} could not persist in-transit evidence; nothing was changed", ticket.operationId, error)
-        quarantineQuietly(ticket, "in-transit evidence could not be persisted: ${error.javaClass.simpleName}")
+        abortQuietly(ticket, "in-transit evidence could not be persisted; nothing was changed: ${error.javaClass.simpleName}")
         false
     }
 
@@ -542,6 +542,13 @@ class TradeEngine(
         }
         quarantineQuietly(ticket, reason)
         return TradeResult.Quarantined(ticket.operationId, reason)
+    }
+
+    /** Nothing external happened yet: close the ticket as aborted instead of blocking the market with a quarantine. */
+    private fun abortQuietly(ticket: JournalTicket, reason: String) {
+        try { journal.abort(ticket, reason) } catch (error: Exception) {
+            LOG.error("GTS ticket {} could not be aborted in the journal", ticket.operationId, error)
+        }
     }
 
     private fun quarantineQuietly(ticket: JournalTicket, reason: String) {

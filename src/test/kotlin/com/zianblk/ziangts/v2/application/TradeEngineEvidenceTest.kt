@@ -34,13 +34,14 @@ class TradeEngineEvidenceTest {
         assertTrue(log.idx("attach") in 0 until log.idx("pokemon.remove"))
     }
 
-    @Test fun failedEvidenceWriteTouchesNothingAndBlocksTheTicket() {
+    @Test fun failedEvidenceWriteTouchesNothingAndAbortsTheTicket() {
         val log = Log(); val book = LoggingBook(log); val journal = ScriptJournal(log, failAttach = true)
         val economy = FakeEconomy(log); val offer = Kit.offer(UUID.randomUUID()); book.add(offer)
         val result = engine(log, journal, book, economy = economy).purchase(UUID.randomUUID(), offer.id)
         assertTrue(result is TradeResult.Rejected)
         assertNotNull(book.find(offer.id)); assertEquals(0, economy.withdraws)
-        assertEquals(1, journal.quarantined.size)
+        assertTrue(journal.quarantined.isEmpty(), "nothing was touched: abort, not quarantine")
+        assertTrue(log.events.contains("abort"))
     }
 
     @Test fun replayingTheSameOperationNeverDuplicates() {
