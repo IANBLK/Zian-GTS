@@ -105,7 +105,7 @@ object ZianGtsV2Runtime {
                 recovery = com.zianblk.ziangts.v2.persistence.FileRecoveryStore(root.resolve("recovery")),
                 ledger = opened
             )
-            val reconciler = com.zianblk.ziangts.v2.application.Reconciler(opened, pokemon, market) { onReconciled(server, it) }
+            val reconciler = com.zianblk.ziangts.v2.application.Reconciler(opened, pokemon, market, { onReconciled(server, it) }, { saveWindowMs() })
             context = Context(market, journal, engine, history, pokemon, reconciler)
             blockedJournal = null
             blockedReason = null
@@ -204,9 +204,17 @@ object ZianGtsV2Runtime {
     /** Every tick: at most [RECONCILE_PER_TICK] queued players are checked, so a connection storm cannot spike the tick. */
     fun reconcileTick(server: MinecraftServer) {
         val current = context ?: return
-        try { current.reconciler.processQueue(RECONCILE_PER_TICK) { server.playerList.getPlayer(it) != null } }
+        try {
+            current.reconciler.processQueue(RECONCILE_PER_TICK) { server.playerList.getPlayer(it) != null }
+            if (server.tickCount % 20 == 0) current.reconciler.sweepOld()
+        }
         catch (error: Exception) { ZianGts.LOGGER.error("[ZIAN-AUDIT] reconciliation tick failed", error) }
     }
+
+    internal fun windowFor(saveIntervalSeconds: Int?): Long = maxOf(60_000L, 2_000L * (saveIntervalSeconds ?: 30))
+
+    private fun saveWindowMs(): Long =
+        windowFor(try { com.cobblemon.mod.common.Cobblemon.config.pokemonSaveIntervalSeconds } catch (_: Throwable) { null })
 
     /** The market tells this player "checking..." until their reconciliation ran. */
     fun isReconciling(playerId: java.util.UUID): Boolean = context?.reconciler?.isPending(playerId) == true

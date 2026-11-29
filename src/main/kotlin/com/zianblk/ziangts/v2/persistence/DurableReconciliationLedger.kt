@@ -21,7 +21,7 @@ import java.util.UUID
  * a newer formatVersion fails closed. At startup entries of sessions that stopped cleanly are dropped (Cobblemon
  * saved everything), the rest is compacted into a fresh file and the log continues from there.
  */
-class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, Closeable {
+class DurableReconciliationLedger(private val path: Path, private val clock: () -> Long = System::currentTimeMillis) : ReconciliationPort, Closeable {
     private class Row(val entry: ReconcileEntry, var open: Boolean)
 
     override val session: UUID = UUID.randomUUID()
@@ -30,6 +30,7 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
     private val byPlayer = HashMap<UUID, MutableList<Long>>()
     private val byPokemon = HashMap<UUID, MutableList<Long>>()
     private val openPerPlayer = HashMap<UUID, Int>()
+    private val currentOpen = LinkedHashSet<Long>()
     private var nextSeq = 1L
     private val channel: FileChannel
 
@@ -43,11 +44,12 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
     @Synchronized
     override fun open(player: UUID, pokemon: UUID, ticket: UUID, kind: ReconcileKind, envelope: PokemonEnvelope?): Long {
         val seq = nextSeq
-        val entry = ReconcileEntry(seq, player, pokemon, ticket, kind, session, envelope)
+        val entry = ReconcileEntry(seq, player, pokemon, ticket, kind, session, envelope, clock())
         append(openLine(entry))
         nextSeq++
         index(Row(entry, true))
         openPerPlayer.merge(player, 1, Int::plus)
+        currentOpen += seq
         return seq
     }
 
@@ -70,6 +72,7 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
 
     private fun markClosed(row: Row) {
         row.open = false
+        currentOpen.remove(row.entry.seq)
         openPerPlayer.computeIfPresent(row.entry.player) { _, n -> if (n <= 1) null else n - 1 }
     }
 
@@ -83,6 +86,20 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
     @Synchronized
     override fun later(entry: ReconcileEntry): List<ReconcileEntry> =
         byPokemon[entry.pokemon].orEmpty().filter { it > entry.seq }.mapNotNull { rows[it]?.entry }
+
+    @Synchronized
+    override fun expiredCurrent(beforeMs: Long, limit: Int): List<ReconcileEntry> {
+        val out = ArrayList<ReconcileEntry>()
+        for (seq in currentOpen) {
+            val entry = rows[seq]?.entry ?: continue
+            if (entry.at >= beforeMs || out.size >= limit) break
+            out += entry
+        }
+        return out
+    }
+
+    @Synchronized
+    override fun allOpen(limit: Int): List<ReconcileEntry> = rows.values.asSequence().filter { it.open }.map { it.entry }.take(limit).toList()
 
     @Synchronized
     override fun openCount(): Int = rows.values.count { it.open }
@@ -103,7 +120,7 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
     private fun openLine(e: ReconcileEntry) = JsonObject().apply {
         addProperty("e", "open"); addProperty("seq", e.seq); addProperty("player", e.player.toString())
         addProperty("pokemon", e.pokemon.toString()); addProperty("ticket", e.ticket.toString())
-        addProperty("kind", e.kind.name); addProperty("session", e.session.toString())
+        addProperty("kind", e.kind.name); addProperty("session", e.session.toString()); addProperty("at", e.at)
         if (e.envelope != null) addProperty("envelope", gson.toJson(e.envelope))
     }
 
@@ -141,7 +158,7 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
                         val env = json["envelope"]?.asString?.let { gson.fromJson(it, PokemonEnvelope::class.java) }
                         index(Row(ReconcileEntry(seq, UUID.fromString(json["player"].asString), UUID.fromString(json["pokemon"].asString),
                             UUID.fromString(json["ticket"].asString), ReconcileKind.valueOf(json["kind"].asString),
-                            UUID.fromString(json["session"].asString), env), true))
+                            UUID.fromString(json["session"].asString), env, json["at"]?.asLong ?: 0L), true))
                         nextSeq = maxOf(nextSeq, seq + 1)
                     }
                     "close" -> rows[json["seq"].asLong]?.open = false

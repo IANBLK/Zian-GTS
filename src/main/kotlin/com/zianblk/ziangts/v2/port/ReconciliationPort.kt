@@ -13,7 +13,8 @@ data class ReconcileEntry(
     val ticket: UUID,
     val kind: ReconcileKind,
     val session: UUID,
-    val envelope: PokemonEnvelope?
+    val envelope: PokemonEnvelope?,
+    val at: Long = 0
 )
 
 /**
@@ -38,4 +39,10 @@ interface ReconciliationPort {
     /** Entries (open or closed) for the same Pokemon recorded after [entry]. */
     fun later(entry: ReconcileEntry): List<ReconcileEntry>
     fun openCount(): Int
+
+    /** Open entries of THIS session recorded before [beforeMs], oldest first, at most [limit]. Cheap: only looks at the head. */
+    fun expiredCurrent(beforeMs: Long, limit: Int): List<ReconcileEntry>
+
+    /** Oldest open entries (admin listing). */
+    fun allOpen(limit: Int): List<ReconcileEntry>
 }

@@ -16,7 +16,9 @@ class Reconciler(
     private val ledger: ReconciliationPort,
     private val pokemon: PokemonPort,
     private val offers: OfferBook,
-    private val notify: (Outcome) -> Unit = {}
+    private val notify: (Outcome) -> Unit = {},
+    private val windowMs: () -> Long = { 60_000 },
+    private val clock: () -> Long = System::currentTimeMillis
 ) {
     enum class Action { DUPLICATE_REMOVED, REDELIVERED, REDELIVERY_PENDING }
     data class Outcome(val player: UUID, val pokemon: UUID, val species: String?, val action: Action)
@@ -45,6 +47,17 @@ class Reconciler(
             done++
         }
         return done
+    }
+
+    /**
+     * Entries of this session are only worth keeping until Cobblemon has surely saved (2 save intervals, at least 60 s).
+     * After that a crash cannot tell "unsaved" from "released or traded since", so they are closed. Small batches per call.
+     */
+    fun sweepOld(batch: Int = 50): Int {
+        val old = ledger.expiredCurrent(clock() - windowMs(), batch)
+        if (old.isEmpty()) return 0
+        ledger.closeAll(old.map { it.seq })
+        return old.size
     }
 
     fun onLogin(player: UUID): List<Outcome> {
