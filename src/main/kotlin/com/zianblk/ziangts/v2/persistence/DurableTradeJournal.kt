@@ -10,6 +10,7 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption.*
 import java.security.MessageDigest
 import java.util.UUID
+import org.slf4j.LoggerFactory
 
 /**
  * Independent V2 append-only WAL adapter.
@@ -41,16 +42,22 @@ class DurableTradeJournal(private val path: Path) : TradeJournalPort, AutoClosea
 
     private val references by lazy { HumanReferences(path.resolveSibling("references.json"),"GTS") }
     var ownerName: (UUID)->String = { "JUGADOR" }
+
+    /** Human references are cosmetic: a failure is logged and never blocks the market. */
+    private inline fun <T> cosmetic(fallback: T, block: () -> T): T = try { block() } catch (error: Exception) {
+        if (!referencesWarned) { referencesWarned = true; LoggerFactory.getLogger("Zian GTS").error("references.json unavailable; the market keeps working without human references", error) }
+        fallback
+    }
+    private var referencesWarned = false
+
     override fun begin(operation:TradeOperation,subjectId:UUID,owner:UUID,ownerName:String):JournalTicket {
         val ticket=begin(operation,subjectId)
-        references.reference(ticket.operationId,owner,if(ownerName=="JUGADOR")this.ownerName(owner) else ownerName)
+        cosmetic(Unit){references.reference(ticket.operationId,owner,if(ownerName=="JUGADOR")this.ownerName(owner) else ownerName)}
         return ticket
     }
-    fun reference(operation:UUID):String {
-        val known=references.entry(operation)
-        return known?.reference() ?: references.reference(operation,UUID(0,0),"LEGADO")
-    }
-    fun referenceOwner(operation:UUID):String=references.entry(operation)?.ownerName() ?: "Propietario por verificar"
+    fun reference(operation:UUID):String =
+        cosmetic("GTS-SIN-REF-"+operation.toString().take(8).uppercase()){ references.entry(operation)?.reference() ?: references.reference(operation,UUID(0,0),"LEGADO") }
+    fun referenceOwner(operation:UUID):String=cosmetic("Propietario por verificar"){ references.entry(operation)?.ownerName() ?: "Propietario por verificar" }
     fun resolveReference(value:String):UUID=references.resolve(value,null)
     fun unresolved(): List<Pending> = pending.values.toList()
     fun blocksTrading(): Boolean = !healthy || pending.isNotEmpty()
