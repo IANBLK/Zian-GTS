@@ -8,6 +8,7 @@ import net.neoforged.fml.common.Mod
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.RegisterCommandsEvent
 import net.neoforged.neoforge.event.server.ServerStartedEvent
+import net.neoforged.neoforge.event.server.ServerStoppedEvent
 import net.neoforged.neoforge.event.server.ServerStoppingEvent
 import org.slf4j.LoggerFactory
 
@@ -29,6 +30,7 @@ class ZianGts(container: ModContainer, bus: net.neoforged.bus.api.IEventBus) {
         NeoForge.EVENT_BUS.addListener { event: net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent ->
             (event.entity as? net.minecraft.server.level.ServerPlayer)?.let { ZianGtsV2Runtime.reconcileLogin(it); ZianGtsV2Runtime.notifyAdmin(it) }
         }
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST) { _: ServerStoppedEvent -> ZianGtsV2Runtime.serverStopped() }
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST) { event: ServerStoppingEvent ->
             ZianGtsV2Runtime.stop(event.server)
         }

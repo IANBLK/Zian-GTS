@@ -143,10 +143,6 @@ object ZianGtsV2Runtime {
         blockedJournal = null
         blockedReason = "V2 runtime stopped"
         ownerServer = null
-        ledger?.let {
-            try { it.cleanStop(); it.close() } catch (error: Exception) { ZianGts.LOGGER.error("Zian GTS reconciliation log close failed", error) }
-        }
-        ledger = null
         if (current != null) {
             val closeFailure = closeRuntimeResources(current.history, current.journal)
             if (closeFailure == null) {
@@ -195,6 +191,17 @@ object ZianGtsV2Runtime {
         }
         checkQuarantine(server)
     }
+
+    /** ServerStoppedEvent: Cobblemon has finished saving, so only now the session may be marked as cleanly stopped. */
+    @Synchronized
+    fun serverStopped() {
+        val opened = ledger ?: return
+        ledger = null
+        closeLedgerCleanly(opened)?.let { ZianGts.LOGGER.error("Zian GTS reconciliation log close failed", it) }
+    }
+
+    internal fun closeLedgerCleanly(opened: com.zianblk.ziangts.v2.persistence.DurableReconciliationLedger): Exception? =
+        try { opened.cleanStop(); opened.close(); null } catch (error: Exception) { error }
 
     /** Player connected: check their real store against the entries of a crashed session, before they can act. */
     fun reconcileLogin(player: net.minecraft.server.level.ServerPlayer) {
