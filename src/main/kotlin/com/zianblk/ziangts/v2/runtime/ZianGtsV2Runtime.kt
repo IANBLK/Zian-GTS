@@ -13,6 +13,8 @@ import com.zianblk.ziangts.v2.domain.query
 import com.zianblk.ziangts.v2.domain.screen
 import com.zianblk.ziangts.v2.port.TradeHistoryRecord
 import com.zianblk.ziangts.v2.domain.ProceedsKey
+import net.minecraft.ChatFormatting
+import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.world.level.storage.LevelResource
 import java.time.Clock
@@ -138,6 +140,33 @@ object ZianGtsV2Runtime {
             }
         }
     }
+
+    /**
+     * Hot quarantine: an operation left the journal with unresolved evidence while trading was open.
+     * Trading closes at once (same state as a blocked start) and every connected admin is told.
+     */
+    @Synchronized
+    fun checkQuarantine(server: MinecraftServer) {
+        val current = context ?: return
+        if (!shouldBlock(true, current.journal.blocksTrading())) return
+        context = null
+        blockedJournal = current.journal
+        blockedReason = "unresolved transaction journal"
+        ZianGts.LOGGER.error("Zian GTS V2 trading blocked at runtime: {} unresolved transaction(s).", current.journal.unresolved().size)
+        try { current.history.close() } catch (error: Exception) { ZianGts.LOGGER.error("Zian GTS V2 history close failed after hot quarantine", error) }
+        dumpWalEvidence(server.getWorldPath(LevelResource.ROOT).resolve("ziangts-v2").resolve("recovery"), current.journal)
+        server.playerList.players.forEach { notifyAdmin(it) }
+    }
+
+    /** Called when a player joins: admins who connect after the block also get the alert. */
+    fun notifyAdmin(player: net.minecraft.server.level.ServerPlayer) {
+        val journal = blockedJournal ?: return
+        if (!GtsPermissions.allows(player, "admin.recovery", player.hasPermissions(2))) return
+        player.sendSystemMessage(com.zianblk.ziangts.Messages.format(
+            Component.translatable("ziangts.alert.blocked", journal.unresolved().size).withStyle(ChatFormatting.RED)))
+    }
+
+    internal fun shouldBlock(hasContext: Boolean, blocksTrading: Boolean): Boolean = hasContext && blocksTrading
 
     /** Copies the in-transit Pokemon/price recorded in the WAL to readable files; failures only log. */
     internal fun dumpWalEvidence(dir: java.nio.file.Path, journal: DurableTradeJournal) {

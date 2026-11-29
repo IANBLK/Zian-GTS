@@ -76,7 +76,9 @@ object V2MarketNetwork {
                         is TradeResult.Quarantined -> Component.translatableWithFallback("ziangts.net.blocked", "Operación bloqueada para recuperación: %s", result.operationId.toString())
                     }
                     PacketDistributor.sendToPlayer(player, MarketActionResponsePayload(payload.offerId, success, message))
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                 } catch (error: Exception) {
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                     ZianGts.LOGGER.error(
                         "Unhandled V2 market action {} for player {} and offer {}",
                         payload.action, player.scoreboardName, payload.offerId, error
@@ -158,7 +160,9 @@ object V2MarketNetwork {
                         is TradeResult.Quarantined -> Component.translatableWithFallback("ziangts.net.blocked", "Operación bloqueada para recuperación: %s", result.operationId.toString())
                     }
                     PacketDistributor.sendToPlayer(player, PublishOfferResponsePayload(success, message))
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                 } catch (error: Exception) {
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                     ZianGts.LOGGER.error("Unhandled V2 publish for player {}", player.scoreboardName, error)
                     PacketDistributor.sendToPlayer(player, PublishOfferResponsePayload(false, Component.translatableWithFallback("ziangts.net.publish_failed", "No se pudo publicar el Pokémon")))
                 }
@@ -231,7 +235,9 @@ object V2MarketNetwork {
                         is ClaimResult.Quarantined -> Component.translatableWithFallback("ziangts.net.claim_blocked", "Cobro bloqueado para recuperación: %s", result.operationId.toString())
                     }
                     PacketDistributor.sendToPlayer(player, ClaimProceedsResponsePayload(success, message))
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                 } catch (error: Exception) {
+                    ZianGtsV2Runtime.checkQuarantine(player.server)
                     ZianGts.LOGGER.error("Unhandled V2 proceeds claim for {}", player.scoreboardName, error)
                     PacketDistributor.sendToPlayer(player, ClaimProceedsResponsePayload(false, Component.translatableWithFallback("ziangts.net.claim_failed", "No se pudieron cobrar las ganancias")))
                 }

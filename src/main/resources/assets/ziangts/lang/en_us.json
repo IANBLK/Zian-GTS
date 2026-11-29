@@ -271,5 +271,6 @@
   "ziangts.reason.proceeds_availability_check_failed": "Your earnings could not be checked.",
   "ziangts.reason.wallet_full": "There is not enough room in your AVECOINS wallet.",
   "ziangts.currency.copperticket.plural": "Copper Tickets",
-  "ziangts.currency.ironticket.plural": "Iron Tickets"
+  "ziangts.currency.ironticket.plural": "Iron Tickets",
+  "ziangts.alert.blocked": "Zian GTS: the market has been blocked with %s operations pending review. Use /ZianGTS recovery."
 }

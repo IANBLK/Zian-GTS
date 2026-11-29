@@ -22,6 +22,9 @@ class ZianGts(container: ModContainer, bus: net.neoforged.bus.api.IEventBus) {
             YouerPermissionBridge.registerPlayerAccess()
             ZianGtsV2Runtime.start(event.server)
         }
+        NeoForge.EVENT_BUS.addListener { event: net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent ->
+            (event.entity as? net.minecraft.server.level.ServerPlayer)?.let { ZianGtsV2Runtime.notifyAdmin(it) }
+        }
         NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST) { event: ServerStoppingEvent ->
             ZianGtsV2Runtime.stop(event.server)
         }
