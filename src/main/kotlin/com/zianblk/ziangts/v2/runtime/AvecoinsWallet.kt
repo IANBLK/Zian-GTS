@@ -131,7 +131,7 @@ class AvecoinsWallet internal constructor(
         readBalance.invoke(get.invoke(null), playerId, currencyId) as Long
     }
 
-    private fun capacity(playerId: UUID): Long = synchronized(store) {
+    fun capacity(playerId: UUID): Long = synchronized(store) {
         val values = readBalances.invoke(get.invoke(null), playerId) as Map<*, *>
         val balances = values.entries.associate { (key, value) -> (key as String) to (value as Long) }
         val maximum = Math.multiplyExact(slots.toLong(), stackSize.toLong())

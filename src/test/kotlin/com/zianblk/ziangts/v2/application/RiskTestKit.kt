@@ -55,6 +55,7 @@ class FakeEconomy(val log: Log, var capacity: Long = Long.MAX_VALUE) : EconomyPo
     override fun deposit(operationId: UUID, playerId: UUID, currency: String, amount: Long): EconomyResult {
         deposits += amount; log.events += "deposit:$amount"; return EconomyResult.Applied
     }
+    override fun depositCapacity(playerId: UUID, currency: String): Long = capacity
 }
 
 class FakePokemon(val log: Log, val owned: MutableMap<UUID, PokemonEnvelope> = mutableMapOf()) : PokemonPort {

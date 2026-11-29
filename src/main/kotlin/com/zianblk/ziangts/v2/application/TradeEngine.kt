@@ -292,6 +292,14 @@ class TradeEngine(
             return@mutateClaim ClaimResult.Rejected("proceeds availability check failed")
         }
         if (amount <= 0) return@mutateClaim ClaimResult.Rejected("no proceeds available")
+        val capacity = try {
+            economy.depositCapacity(ownerId, key.currency)
+        } catch (error: Exception) {
+            return@mutateClaim ClaimResult.Rejected("economy availability check failed")
+        }
+        /* A full wallet takes what fits; the rest stays pending instead of blocking the whole claim. */
+        val payable = minOf(amount, capacity)
+        if (payable <= 0) return@mutateClaim ClaimResult.Rejected("wallet full")
 
         val ticket = try {
             journal.begin(TradeOperation.CLAIM, ownerId,ownerId,"JUGADOR")
@@ -300,7 +308,7 @@ class TradeEngine(
         }
         // Reserve internally first. A second/reentrant claim can no longer see this balance.
         try {
-            proceeds.debit(ownerId, key, amount)
+            proceeds.debit(ownerId, key, payable)
         } catch (error: Exception) {
             journal.quarantine(ticket, "proceeds reservation failed: ${error.javaClass.simpleName}")
             return@mutateClaim ClaimResult.Quarantined(ticket.operationId, "proceeds reservation failed")
@@ -310,7 +318,7 @@ class TradeEngine(
         journal.stage(ticket, TradeStage.BEFORE_PAYMENT)
 
         val deposited = try {
-            economy.deposit(ticket.operationId, ownerId, key.currency, amount)
+            economy.deposit(ticket.operationId, ownerId, key.currency, payable)
         } catch (error: Exception) {
             journal.quarantine(ticket, "claim payment adapter threw after proceeds reservation: ${error.javaClass.simpleName}")
             return@mutateClaim ClaimResult.Quarantined(ticket.operationId, "claim payment outcome uncertain")
@@ -321,12 +329,12 @@ class TradeEngine(
                 faultHook(TradeStage.PAYMENT_APPLIED)
                 journal.stage(ticket, TradeStage.RUNTIME_COMPLETE)
                 journal.complete(ticket)
-                ClaimResult.Success(amount, key)
+                ClaimResult.Success(payable, key)
             }
             is EconomyResult.Rejected -> {
                 // Known non-application: restoring our reserved proceeds is safe.
                 try {
-                    proceeds.credit(ownerId, key, amount)
+                    proceeds.credit(ownerId, key, payable)
                 } catch (error: Exception) {
                     journal.quarantine(ticket, "claim deposit rejected but proceeds restoration failed: ${error.javaClass.simpleName}")
                     return@mutateClaim ClaimResult.Quarantined(ticket.operationId, "proceeds restoration failed")

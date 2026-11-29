@@ -25,6 +25,8 @@ class AvecoinsEconomyPort : EconomyPort {
         return mutate(currency) { it.deposit(playerId, amount) }
     }
 
+    override fun depositCapacity(playerId: UUID, currency: String): Long = provider(currency).capacity(playerId)
+
     private fun provider(currency: String): AvecoinsWallet =
         providers.computeIfAbsent(currency, ::AvecoinsWallet)
 

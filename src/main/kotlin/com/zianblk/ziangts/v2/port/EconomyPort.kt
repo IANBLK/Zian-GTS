@@ -12,6 +12,9 @@ interface EconomyPort {
     fun canWithdraw(playerId: UUID, currency: String, amount: Long): Boolean
     fun withdraw(operationId: UUID, playerId: UUID, currency: String, amount: Long): EconomyResult
     fun deposit(operationId: UUID, playerId: UUID, currency: String, amount: Long): EconomyResult
+
+    /** How much of this currency the player can still receive; a claim pays at most this much and leaves the rest pending. */
+    fun depositCapacity(playerId: UUID, currency: String): Long = Long.MAX_VALUE
 }
 
 sealed interface EconomyResult {
