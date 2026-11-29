@@ -18,7 +18,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.item.ItemStack
 import org.joml.Quaternionf
 
-private const val MARKET_CONTENT_BOTTOM = 436
+private const val MARKET_CONTENT_BOTTOM = 446
 
 class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.ziangts.47e7e9085cc1", "Zian GTS")) {
     private var searchQuery=""
@@ -121,7 +121,7 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
                     state = next
                     requestCurrent()
                 }
-            }.bounds(width / 2 - 65, layout.footerY, 30, 20).build()
+            }.bounds(width / 2 - navHalf() - 30, layout.footerY, 30, 20).build()
         )
         nextButton = addRenderableWidget(
             GtsButton.create(Component.literal(">")) {
@@ -130,7 +130,7 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
                     state = next
                     requestCurrent()
                 }
-            }.bounds(width / 2 + 35, layout.footerY, 30, 20).build()
+            }.bounds(width / 2 + navHalf(), layout.footerY, 30, 20).build()
         )
         updateNavigationButtons()
         rebuildEntryButtons()
@@ -139,11 +139,17 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
 
     /** Footer row sits above the vanilla hotbar instead of at a fixed offset from the bottom. */
     /** Extra header height so the title keeps 6 GUI px above the first button row. */
+    /** Half the page-counter text plus 6 GUI px, so the arrows never touch it. */
+    private fun navHalf() = font.width(UiText.pageCounter(99, 99)) / 2 + guiPx(6)
+
+    /** Empty/loading notice sits 6 GUI px under the search row. */
+    private fun noticeY() = 85 + headerDy() + guiPx(6)
+
     private fun titleY() = 4 + guiPx(6) /* top bar is 4 canvas px */
 
     private fun headerDy() = (titleY() + font.lineHeight + guiPx(6) - 23).coerceAtLeast(0)
 
-    private fun marketLayout() = MarketLayout.calculate(width, height).let { it.copy(footerY = bottomRowY(), top = it.top + headerDy()) }
+    private fun marketLayout() = MarketLayout.calculate(width, height).let { it.copy(footerY = bottomRowY(), top = 85 + headerDy() + guiPx(6)) }
 
     private fun rebuildEntryButtons() {
         actionButtons.forEach { removeWidget(it) }
@@ -222,12 +228,12 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
 
         val response = state.response
         if (state.loading && response == null) {
-            graphics.drawCenteredString(font, Component.translatableWithFallback("ui.ziangts.9f2c6ad20d44", "Cargando mercado..."), width / 2, 54 + headerDy(), 0xAAAAAA)
+            graphics.drawCenteredString(font, Component.translatableWithFallback("ui.ziangts.9f2c6ad20d44", "Cargando mercado..."), width / 2, noticeY(), 0xAAAAAA)
             renderWidgets(graphics, mouseX, mouseY, partialTick)
             return
         }
         if (response == null) {
-            graphics.drawCenteredString(font, Component.translatableWithFallback("ui.ziangts.1731c978f4d3", "Sin datos del mercado"), width / 2, 54 + headerDy(), 0xAAAAAA)
+            graphics.drawCenteredString(font, Component.translatableWithFallback("ui.ziangts.1731c978f4d3", "Sin datos del mercado"), width / 2, noticeY(), 0xAAAAAA)
             renderWidgets(graphics, mouseX, mouseY, partialTick)
             return
         }
@@ -299,7 +305,7 @@ class MarketScreen : ResponsiveScreen(Component.translatableWithFallback("ui.zia
         }
 
         if (response.entries.isEmpty()) {
-            graphics.drawCenteredString(font, if(state.tab==MarketTab.MY_OFFERS)Component.translatableWithFallback("ziangts.market.empty_mine", "Todavía no tienes Pokémon publicados") else Component.translatableWithFallback("ziangts.market.empty_filter", "No hay anuncios de otros jugadores con este filtro"), width / 2, 86 + headerDy(), 0xAAAAAA)
+            graphics.drawCenteredString(font, if(state.tab==MarketTab.MY_OFFERS)Component.translatableWithFallback("ziangts.market.empty_mine", "Todavía no tienes Pokémon publicados") else Component.translatableWithFallback("ziangts.market.empty_filter", "No hay anuncios de otros jugadores con este filtro"), width / 2, noticeY(), 0xAAAAAA)
         }
     }
 
