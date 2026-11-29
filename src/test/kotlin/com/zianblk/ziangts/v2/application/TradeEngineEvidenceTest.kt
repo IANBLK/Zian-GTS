@@ -51,4 +51,21 @@ class TradeEngineEvidenceTest {
         assertTrue(e.purchase(buyer, offer.id) is TradeResult.Rejected)
         assertEquals(1, pokemon.deliveries)
     }
+
+    @Test fun claimRecordsPhaseAndAmountBeforeDebit() {
+        val log = Log(); val owner = UUID.randomUUID(); val proceeds = LoggingProceeds(log).also { it.credit(owner, Kit.key, 50) }
+        val journal = ScriptJournal(log)
+        val e = TradeEngine(LoggingBook(log), FakePokemon(log), FakeEconomy(log), proceeds, journal, Kit.clock)
+        assertTrue(e.claim(owner, Kit.key) is ClaimResult.Success)
+        assertTrue(log.idx("attach") in 0 until log.idx("debit:50"))
+        assertTrue(journal.payloads.single().contains("BEFORE_PROCEEDS_DEBIT") && journal.payloads.single().contains("\"amount\": 50"))
+    }
+
+    @Test fun claimWithFailedEvidenceDoesNotDebit() {
+        val log = Log(); val owner = UUID.randomUUID(); val proceeds = LoggingProceeds(log).also { it.credit(owner, Kit.key, 50) }
+        val e = TradeEngine(LoggingBook(log), FakePokemon(log), FakeEconomy(log), proceeds, ScriptJournal(log, failAttach = true), Kit.clock)
+        assertTrue(e.claim(owner, Kit.key) is ClaimResult.Rejected)
+        assertEquals(50, proceeds.balance(owner, Kit.key))
+        assertEquals(-1, log.idx("debit"))
+    }
 }

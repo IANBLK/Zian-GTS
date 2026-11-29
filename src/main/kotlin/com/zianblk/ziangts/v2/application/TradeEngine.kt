@@ -306,6 +306,14 @@ class TradeEngine(
         } catch (error: Exception) {
             return@mutateClaim ClaimResult.Rejected("journal unavailable")
         }
+        /* Phase and amount are durable before the balance is touched, so a crash during debit leaves evidence. */
+        try {
+            journal.attach(ticket, claimEvidence(ticket, ownerId, key, payable))
+        } catch (error: Exception) {
+            LOG.error("GTS ticket {} could not persist the claim amount; nothing was changed", ticket.operationId, error)
+            quarantineQuietly(ticket, "claim evidence could not be persisted: ${error.javaClass.simpleName}")
+            return@mutateClaim ClaimResult.Rejected("journal unavailable")
+        }
         // Reserve internally first. A second/reentrant claim can no longer see this balance.
         try {
             proceeds.debit(ownerId, key, payable)
@@ -411,6 +419,14 @@ class TradeEngine(
         quarantineQuietly(ticket, "in-transit evidence could not be persisted: ${error.javaClass.simpleName}")
         false
     }
+
+    private fun claimEvidence(ticket: JournalTicket, ownerId: UUID, key: ProceedsKey, amount: Long): String =
+        com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(linkedMapOf(
+            "formatVersion" to 1, "ticket" to ticket.operationId.toString(), "operation" to ticket.operation.name,
+            "phase" to "BEFORE_PROCEEDS_DEBIT", "ownerId" to ownerId.toString(),
+            "price" to mapOf("adapter" to key.adapter, "currency" to key.currency, "amount" to amount),
+            "timestamp" to Instant.now(clock).toString()
+        ))
 
     private fun restoreOrDump(
         ticket: JournalTicket, offer: TradeOffer, buyerId: UUID?, stage: TradeStage, cause: Exception, reason: String
