@@ -274,5 +274,6 @@
   "ziangts.currency.ironticket.plural": "Tickets de Hierro",
   "ziangts.alert.blocked": "Zian GTS: el mercado se ha bloqueado con %s operaciones pendientes de revisión. Usa /ZianGTS recovery.",
   "ziangts.net.expired_returned": "Tu anuncio de %s ha caducado y el Pokémon ha vuelto a ti.",
-  "ziangts.reason.market_full": "El mercado está lleno ahora mismo. Inténtalo más tarde."
+  "ziangts.reason.market_full": "El mercado está lleno ahora mismo. Inténtalo más tarde.",
+  "ziangts.reason.price_out_of_range": "El precio queda fuera del rango permitido por el servidor."
 }

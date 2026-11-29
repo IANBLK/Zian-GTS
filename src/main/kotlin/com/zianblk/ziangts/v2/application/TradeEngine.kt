@@ -34,6 +34,8 @@ class TradeEngine(
     private val history: HistoryPort? = null,
     private val maxOffersPerPlayer: Int = 20,
     private val maxTotalOffers: Int = 20_000,
+    private val minPrice: Long = 1,
+    private val maxPrice: Long = Long.MAX_VALUE,
     private val offerLifetime: Duration = Duration.ofHours(48),
     private val faultHook: (TradeStage) -> Unit = {},
     private val mutationThreadCheck: () -> Boolean = { true },
@@ -41,6 +43,7 @@ class TradeEngine(
 ) {
     init {
         require(maxOffersPerPlayer > 0 && maxTotalOffers > 0)
+        require(minPrice >= 1 && maxPrice >= minPrice)
         require(!offerLifetime.isZero && !offerLifetime.isNegative)
     }
 
@@ -52,6 +55,8 @@ class TradeEngine(
         pokemonId: UUID,
         payment: PaymentSpec
     ): TradeResult = mutate {
+        if (payment.amount < minPrice || payment.amount > maxPrice)
+            return@mutate TradeResult.Rejected("price out of range")
         if (offers.countOwnedBy(sellerId) >= maxOffersPerPlayer)
             return@mutate TradeResult.Rejected("offer limit reached")
         if (offers.size() >= maxTotalOffers)

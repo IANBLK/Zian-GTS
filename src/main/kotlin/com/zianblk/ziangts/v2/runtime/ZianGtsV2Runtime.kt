@@ -55,6 +55,7 @@ object ZianGtsV2Runtime {
         try {
             // Keep the server running, but do not expose a market on an uninspected wallet version.
             val avecoinsVersion = AvecoinsWallet.verifyContract()
+            val settings = GtsSettings.load(net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("ziangts/market.json"))
             val market = DurableMarketStore(root.resolve("market-v2.state"))
             journal = DurableTradeJournal(root.resolve("transactions-v2.wal"))
             journal.ownerName={id -> server.profileCache?.get(id)?.map{it.name}?.orElse("JUGADOR") ?: "JUGADOR"}
@@ -88,6 +89,11 @@ object ZianGtsV2Runtime {
                 journal,
                 Clock.systemUTC(),
                 history,
+                maxOffersPerPlayer = settings.maxOffersPerPlayer,
+                offerLifetime = settings.offerLifetime,
+                maxTotalOffers = settings.maxTotalOffers,
+                minPrice = settings.minPrice,
+                maxPrice = settings.maxPrice,
                 mutationThreadCheck = { server.isSameThread },
                 recovery = com.zianblk.ziangts.v2.persistence.FileRecoveryStore(root.resolve("recovery"))
             )
