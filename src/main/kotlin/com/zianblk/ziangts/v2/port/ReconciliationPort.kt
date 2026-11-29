@@ -27,6 +27,12 @@ interface ReconciliationPort {
     /** Must persist durably or throw. Returns the entry sequence. */
     fun open(player: UUID, pokemon: UUID, ticket: UUID, kind: ReconcileKind, envelope: PokemonEnvelope?): Long
     fun close(seq: Long)
+
+    /** Closes several entries with a single append-only write. */
+    fun closeAll(seqs: Collection<Long>) { seqs.forEach { close(it) } }
+
+    /** In-memory map lookup only: a player without open entries costs nothing on connect. */
+    fun hasOpen(player: UUID): Boolean
     fun openFor(player: UUID): List<ReconcileEntry>
 
     /** Entries (open or closed) for the same Pokemon recorded after [entry]. */

@@ -98,6 +98,10 @@ object V2Commands {
             source.sendFailure(Component.translatableWithFallback("ziangts.cmd.market_unavailable", "Zian GTS V2 market unavailable: %s", ZianGtsV2Runtime.blockedReason().toString()))
             return 0
         }
+        if (ZianGtsV2Runtime.isReconciling(player.uuid)) {
+            source.sendFailure(Component.translatableWithFallback("ziangts.net.checking", "Comprobando tu almacenamiento tras la reconexión… inténtalo de nuevo en unos segundos."))
+            return 0
+        }
         PacketDistributor.sendToPlayer(player, OpenMarketScreenPayload)
         return 1
     }

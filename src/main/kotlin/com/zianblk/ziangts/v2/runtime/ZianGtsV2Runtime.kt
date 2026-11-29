@@ -41,6 +41,7 @@ object ZianGtsV2Runtime {
     @Volatile private var ownerServer: MinecraftServer? = null
     @Volatile private var ledger: com.zianblk.ziangts.v2.persistence.DurableReconciliationLedger? = null
     private const val OPEN_ENTRIES_WARN = 1000
+    private const val RECONCILE_PER_TICK = 2
 
     @Synchronized
     fun start(server: MinecraftServer) {
@@ -197,10 +198,18 @@ object ZianGtsV2Runtime {
 
     /** Player connected: check their real store against the entries of a crashed session, before they can act. */
     fun reconcileLogin(player: net.minecraft.server.level.ServerPlayer) {
-        val current = context ?: return
-        try { current.reconciler.onLogin(player.uuid) }
-        catch (error: Exception) { ZianGts.LOGGER.error("[ZIAN-AUDIT] reconciliation failed for {}", player.scoreboardName, error) }
+        context?.reconciler?.enqueue(player.uuid)
     }
+
+    /** Every tick: at most [RECONCILE_PER_TICK] queued players are checked, so a connection storm cannot spike the tick. */
+    fun reconcileTick(server: MinecraftServer) {
+        val current = context ?: return
+        try { current.reconciler.processQueue(RECONCILE_PER_TICK) { server.playerList.getPlayer(it) != null } }
+        catch (error: Exception) { ZianGts.LOGGER.error("[ZIAN-AUDIT] reconciliation tick failed", error) }
+    }
+
+    /** The market tells this player "checking..." until their reconciliation ran. */
+    fun isReconciling(playerId: java.util.UUID): Boolean = context?.reconciler?.isPending(playerId) == true
 
     private fun onReconciled(server: MinecraftServer, outcome: com.zianblk.ziangts.v2.application.Reconciler.Outcome) {
         val target = server.playerList.getPlayer(outcome.player)

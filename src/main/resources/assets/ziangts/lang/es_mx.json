@@ -279,5 +279,6 @@
   "ziangts.reconcile.duplicate_removed": "Tras una caída del servidor se ha retirado de tu almacenamiento un Pokémon duplicado del GTS.",
   "ziangts.reconcile.restored": "Tras una caída del servidor se te ha vuelto a entregar tu Pokémon %s del GTS.",
   "ziangts.reconcile.pending": "Tu Pokémon %s del GTS sigue pendiente de entrega: libera espacio en tu PC y vuelve a conectarte.",
-  "ziangts.reconcile.audit": "[ZIAN-AUDIT] GTS reconciliación %s: jugador %s, Pokémon %s"
+  "ziangts.reconcile.audit": "[ZIAN-AUDIT] GTS reconciliación %s: jugador %s, Pokémon %s",
+  "ziangts.net.checking": "Comprobando tu almacenamiento tras la reconexión… inténtalo de nuevo en unos segundos."
 }

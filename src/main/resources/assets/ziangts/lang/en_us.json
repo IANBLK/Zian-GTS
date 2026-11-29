@@ -279,5 +279,6 @@
   "ziangts.reconcile.duplicate_removed": "After a server crash, a duplicate Pokémon from the GTS was removed from your storage.",
   "ziangts.reconcile.restored": "After a server crash, your %s from the GTS has been delivered to you again.",
   "ziangts.reconcile.pending": "Your %s from the GTS is still pending delivery: free up space in your PC and reconnect.",
-  "ziangts.reconcile.audit": "[ZIAN-AUDIT] GTS reconciliation %s: player %s, Pokémon %s"
+  "ziangts.reconcile.audit": "[ZIAN-AUDIT] GTS reconciliation %s: player %s, Pokémon %s",
+  "ziangts.net.checking": "Checking your storage after reconnecting… try again in a few seconds."
 }

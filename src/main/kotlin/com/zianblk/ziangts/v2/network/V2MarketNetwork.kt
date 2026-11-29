@@ -59,6 +59,10 @@ object V2MarketNetwork {
                     PacketDistributor.sendToPlayer(player, MarketActionResponsePayload(payload.offerId, false, GtsPermissions.denialMessage()))
                     return@enqueueWork
                 }
+                if (checking(player)) {
+                    PacketDistributor.sendToPlayer(player, MarketActionResponsePayload(payload.offerId, false, CHECKING))
+                    return@enqueueWork
+                }
                 val engine = ZianGtsV2Runtime.engineOrNull()
                 if (engine == null) {
                     PacketDistributor.sendToPlayer(player, MarketActionResponsePayload(payload.offerId, false, Component.translatableWithFallback("ziangts.net.unavailable", "GTS no disponible")))
@@ -139,6 +143,10 @@ object V2MarketNetwork {
                     return@enqueueWork
                 }
                 try {
+                    if (checking(player)) {
+                        PacketDistributor.sendToPlayer(player, PublishOfferResponsePayload(false, CHECKING))
+                        return@enqueueWork
+                    }
                     require(payload.amount > 0) { "price must be positive" }
                     val supported = AvecoinsWallet.supportedCurrencies()
                     require(payload.currency in supported) { "unsupported currency" }
@@ -220,6 +228,10 @@ object V2MarketNetwork {
                     return@enqueueWork
                 }
                 try {
+                    if (checking(player)) {
+                        PacketDistributor.sendToPlayer(player, ClaimProceedsResponsePayload(false, CHECKING))
+                        return@enqueueWork
+                    }
                     require(payload.adapter == "avecoins_wallet") { "unsupported proceeds adapter" }
                     require(payload.currency in AvecoinsWallet.supportedCurrencies()) { "unsupported currency" }
                     val engine = ZianGtsV2Runtime.engineOrNull()
@@ -297,6 +309,9 @@ object V2MarketNetwork {
             }
         }
     }
+
+    private val CHECKING: Component get() = Component.translatableWithFallback("ziangts.net.checking", "Comprobando tu almacenamiento tras la reconexión… inténtalo de nuevo en unos segundos.")
+    private fun checking(player: ServerPlayer) = ZianGtsV2Runtime.isReconciling(player.uuid)
 
     private fun reason(code: String) = Component.translatableWithFallback("ziangts.reason." + code.replace(' ', '_'), code)
 

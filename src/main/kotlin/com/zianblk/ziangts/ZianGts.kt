@@ -23,6 +23,7 @@ class ZianGts(container: ModContainer, bus: net.neoforged.bus.api.IEventBus) {
             ZianGtsV2Runtime.start(event.server)
         }
         NeoForge.EVENT_BUS.addListener { event: net.neoforged.neoforge.event.tick.ServerTickEvent.Post ->
+            ZianGtsV2Runtime.reconcileTick(event.server)
             if (event.server.tickCount % SWEEP_TICKS == 0) ZianGtsV2Runtime.sweepExpired(event.server)
         }
         NeoForge.EVENT_BUS.addListener { event: net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent ->

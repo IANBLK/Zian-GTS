@@ -21,30 +21,61 @@ class Reconciler(
     enum class Action { DUPLICATE_REMOVED, REDELIVERED, REDELIVERY_PENDING }
     data class Outcome(val player: UUID, val pokemon: UUID, val species: String?, val action: Action)
 
+    private val queue = ArrayDeque<UUID>()
+    private val queued = HashSet<UUID>()
+
+    /** Server thread, on connect: free when the player has no open entries; otherwise queued for [processQueue]. */
+    fun enqueue(player: UUID): Boolean {
+        if (!ledger.hasOpen(player) || !queued.add(player)) return false
+        queue.addLast(player)
+        return true
+    }
+
+    /** True while the player's check is still queued: the market answers "checking" meanwhile. */
+    fun isPending(player: UUID): Boolean = player in queued
+
+    /** At most [max] players per call (one call per tick). Offline players keep their entries for the next connection. */
+    fun processQueue(max: Int, isOnline: (UUID) -> Boolean): Int {
+        var done = 0
+        while (done < max && queue.isNotEmpty()) {
+            val player = queue.removeFirst()
+            queued.remove(player)
+            if (!isOnline(player)) continue
+            onLogin(player)
+            done++
+        }
+        return done
+    }
+
     fun onLogin(player: UUID): List<Outcome> {
+        if (!ledger.hasOpen(player)) return emptyList()
         val result = mutableListOf<Outcome>()
+        val toClose = mutableListOf<Long>()
         for (entry in ledger.openFor(player).sortedByDescending { it.seq }) {
             try {
-                if (entry.session == ledger.session) { ledger.close(entry.seq); continue }
-                handle(entry)?.let { result += it; notify(it) }
+                if (entry.session == ledger.session) { toClose += entry.seq; continue }
+                val outcome = handle(entry, toClose)
+                if (outcome != null) { result += outcome; notify(outcome) }
             } catch (error: Exception) {
                 LOG.error("[ZIAN-AUDIT] reconciliation of {} for player {} failed; the entry stays open", entry.pokemon, player, error)
             }
         }
+        /* One append-only write per player. A crash before it re-runs the checks, which are idempotent. */
+        try { ledger.closeAll(toClose) } catch (error: Exception) { LOG.error("[ZIAN-AUDIT] could not close reconciliation entries of {}", player, error) }
         return result
     }
 
-    private fun handle(e: ReconcileEntry): Outcome? {
+    private fun handle(e: ReconcileEntry, toClose: MutableList<Long>): Outcome? {
         val later = ledger.later(e).filter { it.ticket != e.ticket }
         val inStore = pokemon.owns(e.player, e.pokemon)
         when (e.kind) {
             ReconcileKind.REMOVED -> {
                 val duplicate = inStore && (offers.containsPokemon(e.pokemon) || later.any { it.player != e.player })
-                if (!duplicate) { ledger.close(e.seq); return null }
+                if (!duplicate) { toClose += e.seq; return null }
                 when (val r = pokemon.removeAnywhere(e.ticket, e.player, e.pokemon)) {
                     PokemonMutation.Applied -> {
                         LOG.warn("[ZIAN-AUDIT] duplicate Pokemon {} removed from player {} after a crash (ticket {})", e.pokemon, e.player, e.ticket)
-                        ledger.close(e.seq)
+                        toClose += e.seq
                         return Outcome(e.player, e.pokemon, null, Action.DUPLICATE_REMOVED)
                     }
                     else -> { LOG.error("[ZIAN-AUDIT] could not remove duplicate {} from {}: {}", e.pokemon, e.player, r); return null }
@@ -52,11 +83,11 @@ class Reconciler(
             }
             ReconcileKind.DELIVERED -> {
                 val envelope = e.envelope
-                if (inStore || envelope == null || offers.containsPokemon(e.pokemon) || later.isNotEmpty()) { ledger.close(e.seq); return null }
+                if (inStore || envelope == null || offers.containsPokemon(e.pokemon) || later.isNotEmpty()) { toClose += e.seq; return null }
                 val fresh = ledger.open(e.player, e.pokemon, e.ticket, ReconcileKind.DELIVERED, envelope)
                 return when (val r = pokemon.deliver(e.ticket, e.player, envelope)) {
                     PokemonMutation.Applied -> {
-                        ledger.close(e.seq)
+                        toClose += e.seq
                         LOG.warn("[ZIAN-AUDIT] Pokemon {} re-delivered to player {} after a crash (ticket {})", e.pokemon, e.player, e.ticket)
                         Outcome(e.player, e.pokemon, envelope.species, Action.REDELIVERED)
                     }

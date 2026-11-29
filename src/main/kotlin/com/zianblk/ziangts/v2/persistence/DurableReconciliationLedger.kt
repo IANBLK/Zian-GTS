@@ -29,6 +29,7 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
     private val rows = LinkedHashMap<Long, Row>()
     private val byPlayer = HashMap<UUID, MutableList<Long>>()
     private val byPokemon = HashMap<UUID, MutableList<Long>>()
+    private val openPerPlayer = HashMap<UUID, Int>()
     private var nextSeq = 1L
     private val channel: FileChannel
 
@@ -46,6 +47,7 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
         append(openLine(entry))
         nextSeq++
         index(Row(entry, true))
+        openPerPlayer.merge(player, 1, Int::plus)
         return seq
     }
 
@@ -54,8 +56,25 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
         val row = rows[seq] ?: return
         if (!row.open) return
         append(JsonObject().apply { addProperty("e", "close"); addProperty("seq", seq) })
-        row.open = false
+        markClosed(row)
     }
+
+    @Synchronized
+    override fun closeAll(seqs: Collection<Long>) {
+        val targets = seqs.mapNotNull { rows[it] }.filter { it.open }
+        if (targets.isEmpty()) return
+        val text = targets.joinToString("") { gson.toJson(JsonObject().apply { addProperty("e", "close"); addProperty("seq", it.entry.seq) }) + "\n" }
+        write(text)
+        targets.forEach { markClosed(it) }
+    }
+
+    private fun markClosed(row: Row) {
+        row.open = false
+        openPerPlayer.computeIfPresent(row.entry.player) { _, n -> if (n <= 1) null else n - 1 }
+    }
+
+    @Synchronized
+    override fun hasOpen(player: UUID): Boolean = openPerPlayer.containsKey(player)
 
     @Synchronized
     override fun openFor(player: UUID): List<ReconcileEntry> =
@@ -88,8 +107,10 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
         if (e.envelope != null) addProperty("envelope", gson.toJson(e.envelope))
     }
 
-    private fun append(line: JsonObject) {
-        val bytes = (gson.toJson(line) + "\n").toByteArray(Charsets.UTF_8)
+    private fun append(line: JsonObject) = write(gson.toJson(line) + "\n")
+
+    private fun write(text: String) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
         val b = ByteBuffer.wrap(bytes)
         while (b.hasRemaining()) channel.write(b)
         channel.force(true)
@@ -132,8 +153,9 @@ class DurableReconciliationLedger(private val path: Path) : ReconciliationPort, 
         dropped.forEach { rows.remove(it) }
         val minOpen = rows.values.filter { it.open }.minOfOrNull { it.entry.seq }
         rows.values.removeIf { !it.open && (minOpen == null || it.entry.seq < minOpen) }
-        byPlayer.clear(); byPokemon.clear()
+        byPlayer.clear(); byPokemon.clear(); openPerPlayer.clear()
         rows.values.forEach {
+            if (it.open) openPerPlayer.merge(it.entry.player, 1, Int::plus)
             byPlayer.getOrPut(it.entry.player) { mutableListOf() }.add(it.entry.seq)
             byPokemon.getOrPut(it.entry.pokemon) { mutableListOf() }.add(it.entry.seq)
         }
