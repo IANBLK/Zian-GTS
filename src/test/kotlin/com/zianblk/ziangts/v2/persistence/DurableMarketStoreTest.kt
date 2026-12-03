@@ -53,4 +53,30 @@ class DurableMarketStoreTest {
         java.nio.file.Files.writeString(path, "NOT_ZIAN_GTS")
         assertThrows(IllegalArgumentException::class.java) { DurableMarketStore(path) }
     }
+
+    private fun offer(pokemon: UUID = UUID.randomUUID()) = TradeOffer(OfferId(UUID.randomUUID()), OfferOwner(UUID.randomUUID(), "S"),
+        PaymentSpec("avecoins_wallet", "avecoins:coppercoin", 8),
+        PokemonEnvelope(pokemon, "cobblemon:gimmighoul", 17, true, false, gender = "MALE", nature = "cobblemon:timid",
+            ability = "cobblemon:levitate", ivs = listOf(1, 2, 3, 4, 5, 6), moves = listOf("a", "b"), serialized = "{x:1}", legendary = false),
+        Instant.parse("2026-09-22T16:00:00Z"), Instant.parse("2026-09-24T16:00:00Z"))
+
+    @Test fun cachedSerializationIsByteIdenticalAndTracksRemove() {
+        val store = DurableMarketStore(dir.resolve("m.state"))
+        val a = offer(); val b = offer()
+        store.add(a); store.add(b)
+        store.credit(UUID.randomUUID(), ProceedsKey("avecoins_wallet", "avecoins:coppercoin"), 5)
+        assertEquals(store.serializeForTest(false), store.serializeForTest(true))
+        assertEquals(store.serializeForTest(false), store.serializeForTest(true))
+        store.remove(a.id)
+        assertEquals(store.serializeForTest(false), store.serializeForTest(true))
+        assertEquals(store.serializeForTest(false), java.nio.file.Files.readString(dir.resolve("m.state")))
+    }
+
+    @Test fun duplicatePokemonInFileStillFailsClosed() {
+        val path = dir.resolve("d.state")
+        val one = DurableMarketStore(path).also { it.add(offer()) }.let { java.nio.file.Files.readAllLines(path)[1] }
+        val other = one.replaceFirst(Regex("^O[|][^|]+"), "O|" + UUID.randomUUID())
+        java.nio.file.Files.writeString(path, "ZIANGTS_V2|3\n$one\n$other\n")
+        assertThrows(IllegalArgumentException::class.java) { DurableMarketStore(path) }
+    }
 }

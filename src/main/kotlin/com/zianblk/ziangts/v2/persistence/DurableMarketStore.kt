@@ -19,6 +19,9 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore {
     private val offers = linkedMapOf<OfferId, TradeOffer>()
     private val proceeds = linkedMapOf<Pair<UUID, ProceedsKey>, Long>()
 
+    /* Linea serializada por oferta: las ofertas son inmutables, asi que es funcion pura de la oferta. */
+    private val lineCache = HashMap<OfferId, String>()
+
     init { load() }
 
     override fun find(id: OfferId) = offers[id]
@@ -31,11 +34,12 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore {
         require(offer.id !in offers)
         require(!containsPokemon(offer.pokemon.pokemonId))
         offers[offer.id] = offer
-        persistOrRollback { offers.remove(offer.id) }
+        persistOrRollback { offers.remove(offer.id); lineCache.remove(offer.id) }
     }
 
     override fun remove(id: OfferId): TradeOffer? {
         val old = offers.remove(id) ?: return null
+        lineCache.remove(id)
         persistOrRollback { offers[id] = old }
         return old
     }
@@ -86,21 +90,28 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore {
         }
     }
 
-    private fun serialize(): String = buildString {
-        appendLine("ZIANGTS_V2|3")
+    private fun serialize(useCache: Boolean = true): String {
+        val sb = StringBuilder(64 + offers.size * 1200)
+        sb.append("ZIANGTS_V2|3\n")
         offers.values.forEach { o ->
-            appendLine(listOf("O", o.id.value, o.owner.playerId, enc(o.owner.displayName),
-                o.payment.adapter, o.payment.currency, o.payment.amount, o.pokemon.pokemonId,
-                enc(o.pokemon.species), o.pokemon.level, o.pokemon.shiny, o.pokemon.alpha,
-                enc(o.pokemon.serialized), o.publishedAt.toEpochMilli(), o.expiresAt.toEpochMilli(),
-                enc(o.pokemon.gender), enc(o.pokemon.nature), enc(o.pokemon.ability),
-                enc(o.pokemon.ivs.joinToString(",")), enc(o.pokemon.moves.joinToString("\u0000")),
-                o.pokemon.legendary).joinToString("|"))
+            sb.append(if (useCache) lineCache.getOrPut(o.id) { offerLine(o) } else offerLine(o)).append('\n')
         }
         proceeds.forEach { (pair, amount) ->
-            appendLine(listOf("P", pair.first, pair.second.adapter, pair.second.currency, amount).joinToString("|"))
+            sb.append("P|").append(pair.first).append('|').append(pair.second.adapter).append('|')
+                .append(pair.second.currency).append('|').append(amount).append('\n')
         }
+        return sb.toString()
     }
+
+    internal fun serializeForTest(useCache: Boolean) = serialize(useCache)
+
+    private fun offerLine(o: TradeOffer) = listOf("O", o.id.value, o.owner.playerId, enc(o.owner.displayName),
+        o.payment.adapter, o.payment.currency, o.payment.amount, o.pokemon.pokemonId,
+        enc(o.pokemon.species), o.pokemon.level, o.pokemon.shiny, o.pokemon.alpha,
+        enc(o.pokemon.serialized), o.publishedAt.toEpochMilli(), o.expiresAt.toEpochMilli(),
+        enc(o.pokemon.gender), enc(o.pokemon.nature), enc(o.pokemon.ability),
+        enc(o.pokemon.ivs.joinToString(",")), enc(o.pokemon.moves.joinToString("\u0000")),
+        o.pokemon.legendary).joinToString("|")
 
     private fun load() {
         if (!Files.exists(path)) return
@@ -111,6 +122,7 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore {
             "ZIANGTS_V2|3" -> 3
             else -> throw IllegalArgumentException("unsupported/corrupt V2 market store")
         }
+        val seenPokemon = HashSet<UUID>()
         lines.drop(1).filter { it.isNotBlank() }.forEach { line ->
             val p = line.split("|")
             when (p[0]) {
@@ -131,7 +143,7 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore {
                             legendary = if (version >= 2) p[20].toBooleanStrict() else isLegendarySpecies(p[8])
                         ),
                         Instant.ofEpochMilli(p[13].toLong()), Instant.ofEpochMilli(p[14].toLong()))
-                    require(offer.id !in offers && !containsPokemon(offer.pokemon.pokemonId))
+                    require(offer.id !in offers && seenPokemon.add(offer.pokemon.pokemonId))
                     offers[offer.id] = offer
                 }
                 "P" -> {
