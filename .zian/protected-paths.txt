@@ -1,0 +1,5 @@
+# Rutas que Claude NO puede editar (un patron por linea; * y ** como en .gitignore).
+# Ya protegidos por defecto: *.jar  .git/**  artifacts/**
+# Ejemplos para anadir si hace falta:
+# src/main/resources/assets/**/textures/**
+# gradle/wrapper/gradle-wrapper.properties

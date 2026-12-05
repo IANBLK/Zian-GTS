@@ -1,0 +1,2 @@
+# Instantanea heuristica de ids de registro (regenerar con: registry snapshot)
+
