@@ -299,8 +299,9 @@ object ZianGtsV2Runtime {
 
     /** Re-reads market.json. On any error nothing changes and the readable reason is returned. */
     @Synchronized
-    fun reloadSettings(): Result<GtsSettings> = runCatching {
-        GtsSettings.load(settingsPath()).also { apply(it) }
+    fun reloadSettings(actor: String): Result<GtsSettings> = runCatching {
+        val before = currentSettings
+        GtsSettings.load(settingsPath()).also { apply(it); if (before != null) audit(actor, before, it) }
     }
 
     private fun audit(actor: String, before: GtsSettings, after: GtsSettings) =

@@ -384,7 +384,7 @@ object V2MarketNetwork {
             { reply(true, Component.translatable("ziangts.editor.saved")) },
             {
                 ZianGts.LOGGER.error("GTS settings save failed for {}", player.scoreboardName, it)
-                reply(false, Component.translatable("ziangts.editor.save_failed", it.message.toString()))
+                reply(false, Component.translatable("ziangts.editor.save_failed", (it.message ?: it.javaClass.simpleName)))
             }
         )
     }

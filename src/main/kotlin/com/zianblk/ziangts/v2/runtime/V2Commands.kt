@@ -68,7 +68,7 @@ object V2Commands {
                                     "manual reconciliation confirmed by $actor"
                                 )
                             } catch (error: Exception) {
-                                ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.recovery.failed", "No se pudo registrar la revisión: %s", error.message.toString()))
+                                ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.recovery.failed", "No se pudo registrar la revisión: %s", (error.message ?: error.javaClass.simpleName)))
                                 return@executes 0
                             }
                             if (!resolved) {
@@ -115,13 +115,13 @@ object V2Commands {
         val adminEditor = { source: CommandSourceStack -> GtsPermissions.allows(source, "admin.editor", defaultAdmin = true) }
         root.then(Commands.literal("admin").requires { adminReload(it) || adminEditor(it) }
             .then(Commands.literal("reload").requires(adminReload).executes { ctx ->
-                ZianGtsV2Runtime.reloadSettings().fold(
+                ZianGtsV2Runtime.reloadSettings(ctx.source.entity?.uuid?.toString() ?: "console").fold(
                     {
                         ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reload.ok", "Zian GTS: configuración recargada (máx. por jugador %s, caducidad %s h, total %s).", java.text.NumberFormat.getIntegerInstance().format(it.maxOffersPerPlayer), java.text.NumberFormat.getIntegerInstance().format(it.offerLifetimeHours), java.text.NumberFormat.getIntegerInstance().format(it.maxTotalOffers)) }, true)
                         1
                     },
                     {
-                        ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.reload.failed", "Zian GTS: no se recargó nada, market.json no es válido: %s. Corrígelo o bórralo para volver a los valores por defecto.", it.message.toString()))
+                        ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.reload.failed", "Zian GTS: no se recargó nada, market.json no es válido: %s. Corrígelo o bórralo para volver a los valores por defecto.", (it.message ?: it.javaClass.simpleName)))
                         0
                     }
                 )
@@ -139,7 +139,7 @@ object V2Commands {
             return 0
         }
         val current = ZianGtsV2Runtime.settings() ?: try { GtsSettings.load(ZianGtsV2Runtime.settingsPath()) } catch (error: Exception) {
-            source.sendFailure(Component.translatableWithFallback("ziangts.cmd.reload.failed", "Zian GTS: no se recargó nada, market.json no es válido: %s. Corrígelo o bórralo para volver a los valores por defecto.", error.message.toString()))
+            source.sendFailure(Component.translatableWithFallback("ziangts.cmd.reload.failed", "Zian GTS: no se recargó nada, market.json no es válido: %s. Corrígelo o bórralo para volver a los valores por defecto.", (error.message ?: error.javaClass.simpleName)))
             return 0
         }
         PacketDistributor.sendToPlayer(player, OpenMarketEditorPayload(current.maxOffersPerPlayer.toLong(), current.offerLifetimeHours, current.minPrice, current.maxPrice, current.maxTotalOffers.toLong()))
@@ -154,7 +154,7 @@ object V2Commands {
                 1
             },
             {
-                source.sendFailure(Component.translatableWithFallback("ziangts.cmd.editor.undo_failed", "Zian GTS: no se pudo deshacer (no hay copia válida): %s", it.message.toString()))
+                source.sendFailure(Component.translatableWithFallback("ziangts.cmd.editor.undo_failed", "Zian GTS: no se pudo deshacer (no hay copia válida): %s", (it.message ?: it.javaClass.simpleName)))
                 0
             }
         )

@@ -44,6 +44,12 @@ object MarketEditorChecks {
         val bak = backupPath(path)
         require(Files.exists(bak)) { "no backup" }
         val restored = GtsSettings.load(bak)
-        return saveWithBackup(path, restored) to restored
+        return try {
+            saveWithBackup(path, restored) to restored
+        } catch (failure: Exception) {
+            // saveWithBackup may have overwritten the .bak before failing: put the copy being restored back
+            runCatching { restored.write(bak) }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
     }
 }
