@@ -39,6 +39,7 @@ object ZianGtsV2Runtime {
     @Volatile private var blockedJournal: DurableTradeJournal? = null
     @Volatile private var blockedReason: String? = "V2 runtime not started"
     @Volatile private var ownerServer: MinecraftServer? = null
+    @Volatile private var currentSettings: GtsSettings? = null
     @Volatile private var ledger: com.zianblk.ziangts.v2.persistence.DurableReconciliationLedger? = null
     private const val OPEN_ENTRIES_WARN = 1000
     private const val RECONCILE_PER_TICK = 2
@@ -59,7 +60,8 @@ object ZianGtsV2Runtime {
         try {
             // Keep the server running, but do not expose a market on an uninspected wallet version.
             val avecoinsVersion = AvecoinsWallet.verifyContract()
-            val settings = GtsSettings.load(net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("ziangts/market.json"))
+            val settings = GtsSettings.load(settingsPath())
+            currentSettings = settings
             val market = DurableMarketStore(root.resolve("market-v2.state"))
             journal = DurableTradeJournal(root.resolve("transactions-v2.wal"))
             journal.ownerName={id -> server.profileCache?.get(id)?.map{it.name}?.orElse("JUGADOR") ?: "JUGADOR"}
@@ -285,6 +287,37 @@ object ZianGtsV2Runtime {
             if (failure == null) failure = error else failure.addSuppressed(error)
         }
         return failure
+    }
+
+    fun settingsPath(): java.nio.file.Path = net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("ziangts/market.json")
+    fun settings(): GtsSettings? = currentSettings
+
+    private fun apply(new: GtsSettings) {
+        context?.engine?.updateLimits(new.maxOffersPerPlayer, new.maxTotalOffers, new.minPrice, new.maxPrice, new.offerLifetime)
+        currentSettings = new
+    }
+
+    /** Re-reads market.json. On any error nothing changes and the readable reason is returned. */
+    @Synchronized
+    fun reloadSettings(): Result<GtsSettings> = runCatching {
+        GtsSettings.load(settingsPath()).also { apply(it) }
+    }
+
+    private fun audit(actor: String, before: GtsSettings, after: GtsSettings) =
+        ZianGts.LOGGER.info("[ZIAN-AUDIT] action=gts_settings_change player={} antes={} despues={}", actor, before, after)
+
+    /** Editor save: backup, atomic write, hot apply, audit. Validation of the values is the caller's job (MarketEditorChecks). */
+    @Synchronized
+    fun saveSettings(actor: String, new: GtsSettings): Result<GtsSettings> = runCatching {
+        MarketEditorChecks.saveWithBackup(settingsPath(), new).also { apply(new); audit(actor, it, new) }
+        new
+    }
+
+    @Synchronized
+    fun undoSettings(actor: String): Result<GtsSettings> = runCatching {
+        val (before, restored) = MarketEditorChecks.undo(settingsPath())
+        apply(restored); audit(actor, before, restored)
+        restored
     }
 
     fun engineOrNull(): TradeEngine? = context?.engine

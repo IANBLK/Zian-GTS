@@ -7,6 +7,7 @@ import net.minecraft.commands.Commands
 import net.minecraft.network.chat.Component
 import net.neoforged.neoforge.network.PacketDistributor
 import com.zianblk.ziangts.v2.network.OpenMarketScreenPayload
+import com.zianblk.ziangts.v2.network.OpenMarketEditorPayload
 
 /**
  * Production-facing V2 commands.
@@ -110,8 +111,53 @@ object V2Commands {
                             0
                         }
                     })))
+        val adminReload = { source: CommandSourceStack -> GtsPermissions.allows(source, "admin.reload", defaultAdmin = true) }
+        val adminEditor = { source: CommandSourceStack -> GtsPermissions.allows(source, "admin.editor", defaultAdmin = true) }
+        root.then(Commands.literal("admin").requires { adminReload(it) || adminEditor(it) }
+            .then(Commands.literal("reload").requires(adminReload).executes { ctx ->
+                ZianGtsV2Runtime.reloadSettings().fold(
+                    {
+                        ctx.source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.reload.ok", "Zian GTS: configuración recargada (máx. por jugador %s, caducidad %s h, total %s).", java.text.NumberFormat.getIntegerInstance().format(it.maxOffersPerPlayer), java.text.NumberFormat.getIntegerInstance().format(it.offerLifetimeHours), java.text.NumberFormat.getIntegerInstance().format(it.maxTotalOffers)) }, true)
+                        1
+                    },
+                    {
+                        ctx.source.sendFailure(Component.translatableWithFallback("ziangts.cmd.reload.failed", "Zian GTS: no se recargó nada, market.json no es válido: %s. Corrígelo o bórralo para volver a los valores por defecto.", it.message.toString()))
+                        0
+                    }
+                )
+            })
+            .then(Commands.literal("editor").requires(adminEditor)
+                .executes { ctx -> openEditor(ctx.source) }
+                .then(Commands.literal("deshacer").requires(adminEditor).executes { ctx -> undoEditor(ctx.source) })))
         val registered=dispatcher.register(root)
         if(dispatcher.root.getChild("gts")==null)dispatcher.register(Commands.literal("gts").requires { GtsPermissions.allows(it,"use") }.executes { open(it.source) }.redirect(registered))
+    }
+
+    private fun openEditor(source: CommandSourceStack): Int {
+        val player = try { source.playerOrException } catch (_: Exception) {
+            source.sendFailure(Component.translatableWithFallback("ziangts.cmd.player_only", "This command must be used by a player."))
+            return 0
+        }
+        val current = ZianGtsV2Runtime.settings() ?: try { GtsSettings.load(ZianGtsV2Runtime.settingsPath()) } catch (error: Exception) {
+            source.sendFailure(Component.translatableWithFallback("ziangts.cmd.reload.failed", "Zian GTS: no se recargó nada, market.json no es válido: %s. Corrígelo o bórralo para volver a los valores por defecto.", error.message.toString()))
+            return 0
+        }
+        PacketDistributor.sendToPlayer(player, OpenMarketEditorPayload(current.maxOffersPerPlayer.toLong(), current.offerLifetimeHours, current.minPrice, current.maxPrice, current.maxTotalOffers.toLong()))
+        return 1
+    }
+
+    private fun undoEditor(source: CommandSourceStack): Int {
+        val actor = source.entity?.uuid?.toString() ?: "console"
+        return ZianGtsV2Runtime.undoSettings(actor).fold(
+            {
+                source.sendSuccess({ Component.translatableWithFallback("ziangts.cmd.editor.undone", "Zian GTS: restaurada la copia anterior de la configuración y aplicada en caliente.") }, true)
+                1
+            },
+            {
+                source.sendFailure(Component.translatableWithFallback("ziangts.cmd.editor.undo_failed", "Zian GTS: no se pudo deshacer (no hay copia válida): %s", it.message.toString()))
+                0
+            }
+        )
     }
 
     private fun parseReference(source:CommandSourceStack,value:String):java.util.UUID?=try{ZianGtsV2Runtime.resolveReference(value)}catch(error:Exception){source.sendFailure(Component.translatableWithFallback("ziangts.cmd.bad_reference", "Referencia inexistente. Usa el autocompletado o un UUID válido."));null}

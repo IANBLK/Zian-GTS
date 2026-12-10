@@ -300,6 +300,29 @@ object V2MarketNetwork {
             context.enqueueWork { V2MarketClientState.acceptHistory(payload) }
         }
 
+        registrar.playToServer(
+            SaveMarketSettingsPayload.TYPE,
+            MarketPayloadCodecs.SAVE_SETTINGS_PAYLOAD
+        ) { payload, context ->
+            val player = context.player()
+            if (player !is ServerPlayer) return@playToServer
+            context.enqueueWork { handleSaveSettings(player, payload) }
+        }
+
+        registrar.playToClient(
+            OpenMarketEditorPayload.TYPE,
+            MarketPayloadCodecs.OPEN_EDITOR_PAYLOAD
+        ) { payload, context ->
+            context.enqueueWork { V2MarketClientHandlers.openEditor(payload) }
+        }
+
+        registrar.playToClient(
+            MarketSettingsResultPayload.TYPE,
+            MarketPayloadCodecs.SETTINGS_RESULT_PAYLOAD
+        ) { payload, context ->
+            context.enqueueWork { V2MarketClientHandlers.editorResult(payload) }
+        }
+
         registrar.playToClient(
             OpenMarketScreenPayload.TYPE,
             MarketPayloadCodecs.OPEN_SCREEN_PAYLOAD
@@ -342,6 +365,28 @@ object V2MarketNetwork {
         } catch (error: Exception) {
             ZianGts.LOGGER.error("Failed to serve V2 market page for {}", player.scoreboardName, error)
         }
+    }
+
+    private fun handleSaveSettings(player: ServerPlayer, p: SaveMarketSettingsPayload) {
+        fun reply(ok: Boolean, message: Component) = PacketDistributor.sendToPlayer(player, MarketSettingsResultPayload(ok, message))
+        if (!GtsPermissions.allows(player, "admin.editor", player.hasPermissions(2))) {
+            GtsPermissions.deny(player)
+            reply(false, GtsPermissions.denialMessage())
+            return
+        }
+        val errors = com.zianblk.ziangts.v2.runtime.MarketEditorChecks.check(p.maxOffersPerPlayer, p.offerLifetimeHours, p.minPrice, p.maxPrice, p.maxTotalOffers)
+        val new = if (errors.isEmpty()) com.zianblk.ziangts.v2.runtime.MarketEditorChecks.toSettings(p.maxOffersPerPlayer, p.offerLifetimeHours, p.minPrice, p.maxPrice, p.maxTotalOffers) else null
+        if (new == null) {
+            reply(false, Component.translatable(errors.firstOrNull() ?: "ziangts.editor.err.generic"))
+            return
+        }
+        ZianGtsV2Runtime.saveSettings(player.uuid.toString(), new).fold(
+            { reply(true, Component.translatable("ziangts.editor.saved")) },
+            {
+                ZianGts.LOGGER.error("GTS settings save failed for {}", player.scoreboardName, it)
+                reply(false, Component.translatable("ziangts.editor.save_failed", it.message.toString()))
+            }
+        )
     }
 
     private fun permitted(player: ServerPlayer, action: String): Boolean {

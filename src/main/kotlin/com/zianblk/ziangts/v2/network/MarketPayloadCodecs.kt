@@ -93,6 +93,26 @@ object MarketPayloadCodecs {
             { buf -> PublishOfferResponsePayload(buf.readBoolean(), ComponentSerialization.STREAM_CODEC.decode(buf)) }
         )
 
+    val OPEN_EDITOR_PAYLOAD: StreamCodec<RegistryFriendlyByteBuf, OpenMarketEditorPayload> =
+        StreamCodec.of(
+            { buf, v -> writeSettings(buf, v.maxOffersPerPlayer, v.offerLifetimeHours, v.minPrice, v.maxPrice, v.maxTotalOffers) },
+            { buf -> OpenMarketEditorPayload(buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readVarLong()) }
+        )
+
+    val SAVE_SETTINGS_PAYLOAD: StreamCodec<RegistryFriendlyByteBuf, SaveMarketSettingsPayload> =
+        StreamCodec.of(
+            { buf, v -> writeSettings(buf, v.maxOffersPerPlayer, v.offerLifetimeHours, v.minPrice, v.maxPrice, v.maxTotalOffers) },
+            { buf -> SaveMarketSettingsPayload(buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readVarLong(), buf.readVarLong()) }
+        )
+
+    val SETTINGS_RESULT_PAYLOAD: StreamCodec<RegistryFriendlyByteBuf, MarketSettingsResultPayload> =
+        StreamCodec.of(
+            { buf, value -> buf.writeBoolean(value.success); ComponentSerialization.STREAM_CODEC.encode(buf, value.message) },
+            { buf -> MarketSettingsResultPayload(buf.readBoolean(), ComponentSerialization.STREAM_CODEC.decode(buf)) }
+        )
+
+    private fun writeSettings(buf: RegistryFriendlyByteBuf, vararg values: Long) = values.forEach { buf.writeVarLong(it) }
+
     val PROCEEDS_REQUEST_PAYLOAD: StreamCodec<RegistryFriendlyByteBuf, ProceedsRequestPayload> =
         StreamCodec.of({ _, _ -> }, { _ -> ProceedsRequestPayload })
 

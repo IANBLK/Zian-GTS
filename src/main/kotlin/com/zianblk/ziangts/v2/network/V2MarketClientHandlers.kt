@@ -9,4 +9,8 @@ object V2MarketClientHandlers {
     fun openMarketScreen() {
         V2MarketClientScreens.openMarket()
     }
+
+    fun openEditor(payload: OpenMarketEditorPayload) = V2MarketClientScreens.openEditor(payload)
+
+    fun editorResult(payload: MarketSettingsResultPayload) = V2MarketClientScreens.editorResult(payload)
 }
