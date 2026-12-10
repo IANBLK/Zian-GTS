@@ -186,3 +186,31 @@ data class HistoryResponsePayload(
         )
     }
 }
+
+
+/** Server to client: opens the OP settings editor with the values currently applied. */
+data class OpenMarketEditorPayload(
+    val maxOffersPerPlayer: Long, val offerLifetimeHours: Long, val minPrice: Long, val maxPrice: Long, val maxTotalOffers: Long
+) : CustomPacketPayload {
+    override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
+    companion object {
+        val TYPE = CustomPacketPayload.Type<OpenMarketEditorPayload>(ResourceLocation.fromNamespaceAndPath(ZianGts.MOD_ID, "v2_open_market_editor"))
+    }
+}
+
+/** Client to server: proposed settings. The server re-validates and re-checks the permission. */
+data class SaveMarketSettingsPayload(
+    val maxOffersPerPlayer: Long, val offerLifetimeHours: Long, val minPrice: Long, val maxPrice: Long, val maxTotalOffers: Long
+) : CustomPacketPayload {
+    override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
+    companion object {
+        val TYPE = CustomPacketPayload.Type<SaveMarketSettingsPayload>(ResourceLocation.fromNamespaceAndPath(ZianGts.MOD_ID, "v2_save_market_settings"))
+    }
+}
+
+data class MarketSettingsResultPayload(val success: Boolean, val message: Component) : CustomPacketPayload {
+    override fun type(): CustomPacketPayload.Type<out CustomPacketPayload> = TYPE
+    companion object {
+        val TYPE = CustomPacketPayload.Type<MarketSettingsResultPayload>(ResourceLocation.fromNamespaceAndPath(ZianGts.MOD_ID, "v2_market_settings_result"))
+    }
+}

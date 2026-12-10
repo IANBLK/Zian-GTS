@@ -32,20 +32,30 @@ class TradeEngine(
     private val journal: TradeJournalPort,
     private val clock: Clock,
     private val history: HistoryPort? = null,
-    private val maxOffersPerPlayer: Int = 20,
-    private val maxTotalOffers: Int = 20_000,
-    private val minPrice: Long = 1,
-    private val maxPrice: Long = Long.MAX_VALUE,
-    private val offerLifetime: Duration = Duration.ofHours(48),
+    maxOffersPerPlayer: Int = 20,
+    maxTotalOffers: Int = 20_000,
+    minPrice: Long = 1,
+    maxPrice: Long = Long.MAX_VALUE,
+    offerLifetime: Duration = Duration.ofHours(48),
     private val faultHook: (TradeStage) -> Unit = {},
     private val mutationThreadCheck: () -> Boolean = { true },
     private val recovery: RecoveryPort? = null,
     private val ledger: ReconciliationPort? = null
 ) {
-    init {
-        require(maxOffersPerPlayer > 0 && maxTotalOffers > 0)
-        require(minPrice >= 1 && maxPrice >= minPrice)
-        require(!offerLifetime.isZero && !offerLifetime.isNegative)
+    /** Market limits, swapped as one unit so a publish never sees a half-applied change. */
+    private data class Limits(val maxOffersPerPlayer: Int, val maxTotalOffers: Int, val minPrice: Long, val maxPrice: Long, val offerLifetime: Duration) {
+        init {
+            require(maxOffersPerPlayer > 0 && maxTotalOffers > 0)
+            require(minPrice >= 1 && maxPrice >= minPrice)
+            require(!offerLifetime.isZero && !offerLifetime.isNegative)
+        }
+    }
+
+    @Volatile private var limits = Limits(maxOffersPerPlayer, maxTotalOffers, minPrice, maxPrice, offerLifetime)
+
+    /** Validates like the constructor and changes nothing on failure. Published offers keep their expiry. */
+    fun updateLimits(maxOffersPerPlayer: Int, maxTotalOffers: Int, minPrice: Long, maxPrice: Long, offerLifetime: Duration) {
+        limits = Limits(maxOffersPerPlayer, maxTotalOffers, minPrice, maxPrice, offerLifetime)
     }
 
     private var mutating = false
@@ -56,11 +66,12 @@ class TradeEngine(
         pokemonId: UUID,
         payment: PaymentSpec
     ): TradeResult = mutate {
-        if (payment.amount < minPrice || payment.amount > maxPrice)
+        val limits = limits
+        if (payment.amount < limits.minPrice || payment.amount > limits.maxPrice)
             return@mutate TradeResult.Rejected("price out of range")
-        if (offers.countOwnedBy(sellerId) >= maxOffersPerPlayer)
+        if (offers.countOwnedBy(sellerId) >= limits.maxOffersPerPlayer)
             return@mutate TradeResult.Rejected("offer limit reached")
-        if (offers.size() >= maxTotalOffers)
+        if (offers.size() >= limits.maxTotalOffers)
             return@mutate TradeResult.Rejected("market full")
         if (offers.containsPokemon(pokemonId))
             return@mutate TradeResult.Rejected("pokemon already offered")
@@ -78,7 +89,7 @@ class TradeEngine(
             payment,
             envelope,
             now,
-            now.plus(offerLifetime)
+            now.plus(limits.offerLifetime)
         )
         val ticket = try {
             journal.begin(TradeOperation.PUBLISH, pokemonId,sellerId,sellerName)
