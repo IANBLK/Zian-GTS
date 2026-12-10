@@ -104,7 +104,8 @@ class MarketEditorScreen(private val initial: OpenMarketEditorPayload) : Respons
                 val n = texts[i].toLongOrNull()
                 if (n != null && n >= 1000) g.drawString(font, number.format(n), x + 18, top + 23, ZianGtsTheme.TEXT_DISABLED)
             }
-            if (mx in x + 18..x + PANEL_W - 18 && my in top..top + 20) {
+            // ayuda solo sobre la etiqueta: sobre el campo taparía lo que se escribe y el error
+            if (mx in x + 18 until boxes[i].x - 4 && my in top..top + 20) {
                 queueTooltip(listOf(
                     Component.translatable("ziangts.editor.field.${f.key}").withStyle(ChatFormatting.GOLD),
                     Component.translatable("ziangts.editor.help.${f.key}", number.format(f.default)).withStyle(ChatFormatting.GRAY)
@@ -112,7 +113,8 @@ class MarketEditorScreen(private val initial: OpenMarketEditorPayload) : Respons
             }
         }
         result?.let {
-            g.drawCenteredString(font, font.plainSubstrByWidth(it.string, PANEL_W - 36), width / 2, y + PANEL_H - 52, if (resultOk) 0xFF7CFC9A.toInt() else 0xFFFF6B6B.toInt())
+            val lines = font.split(it, PANEL_W - 36).take(2)
+            lines.forEachIndexed { n, line -> g.drawCenteredString(font, line, width / 2, y + PANEL_H - 52 - (lines.size - 1 - n) * 10, if (resultOk) 0xFF7CFC9A.toInt() else 0xFFFF6B6B.toInt()) }
         } ?: if (armed) g.drawCenteredString(font, Component.translatable("ziangts.editor.confirm_hint"), width / 2, y + PANEL_H - 52, ZianGtsTheme.GOLD) else Unit
         renderWidgets(g, mx, my, partial)
     }
