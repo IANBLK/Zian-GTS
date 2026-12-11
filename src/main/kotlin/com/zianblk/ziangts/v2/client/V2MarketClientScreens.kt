@@ -1,5 +1,7 @@
 package com.zianblk.ziangts.v2.client
 
+import com.zianblk.ziangts.v2.network.MarketSettingsResultPayload
+import com.zianblk.ziangts.v2.network.OpenMarketEditorPayload
 import net.minecraft.client.Minecraft
 
 /**
@@ -15,5 +17,15 @@ object V2MarketClientScreens {
         minecraft.execute {
             minecraft.setScreen(MarketScreen())
         }
+    }
+
+    fun openEditor(payload: OpenMarketEditorPayload) {
+        val minecraft = Minecraft.getInstance()
+        minecraft.execute { minecraft.setScreen(MarketEditorScreen(payload)) }
+    }
+
+    fun editorResult(payload: MarketSettingsResultPayload) {
+        val minecraft = Minecraft.getInstance()
+        minecraft.execute { (minecraft.screen as? MarketEditorScreen)?.showResult(payload.success, payload.message) }
     }
 }
