@@ -1,0 +1,4 @@
+# Ramas donde NO se edita ni se hace commit ni push (ya incluidas: main y master).
+# Si la rama base de este repo es otra, anadela aqui. Ejemplo para Zian-GTS si la base es dev/reconstruction:
+# dev/reconstruction
+dev/reconstruction

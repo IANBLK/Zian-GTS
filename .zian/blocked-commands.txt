@@ -1,0 +1,4 @@
+# Fragmentos de comando que Claude no puede ejecutar (sin distinguir mayusculas).
+# Util para proteger produccion. Ejemplos (descomenta y ajusta):
+# panel.rassvet.lat
+# --force-with-lease

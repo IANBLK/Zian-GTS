@@ -1,0 +1,3 @@
+# Ids de registro cuyo retiro esta permitido (el patron admite *). Los ids son intocables salvo lo que se anote aqui.
+# Zian-Manager, Lote F (retiro duro de sombreros):
+# hat_*
