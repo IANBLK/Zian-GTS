@@ -22,4 +22,4 @@ Mercado de Pokémon (GTS) para Cobblemon, NeoForge 1.21.1, Kotlin. Mod id `ziang
 - Rama base: `main` (`dev/reconstruction` también está protegida). Comandos: raíces `ZianGTS` y `zianstorage`.
 - Archivos clave: `TradeEngine.kt` (`purchase`, `withdraw`), `DurableTradeJournal.kt`, `DurableMarketStore.kt`, `V2MarketNetwork.kt`, `EconomyPort.kt`.
 - "Shiny" no se traduce. Siempre se muestra el nombre real del jugador (nunca el apodo).
-- Editor OP del mercado: `/gts admin editor` y `/gts admin editor deshacer` (nodo `admin.editor`) y `/gts admin reload` (`admin.reload`); validación en servidor (`MarketEditorChecks`), `market.json` con copia `.bak` y registro `[ZIAN-AUDIT]`. Plan: `docs/plan/gts-editor.md`.
+- Editor OP del mercado: `/gts admin editor` y `/gts admin editor deshacer` (nodo `ziangts.admin.editor`) y `/gts admin reload` (`ziangts.admin.reload`); validación en servidor (`MarketEditorChecks`), `market.json` con copia `.bak` y registro `[ZIAN-AUDIT]`. Plan: `docs/plan/gts-editor.md`.
