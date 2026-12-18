@@ -69,14 +69,117 @@ class DurableMarketStoreTest {
         assertEquals(store.serializeForTest(false), store.serializeForTest(true))
         store.remove(a.id)
         assertEquals(store.serializeForTest(false), store.serializeForTest(true))
+        store.close()
         assertEquals(store.serializeForTest(false), java.nio.file.Files.readString(dir.resolve("m.state")))
     }
 
     @Test fun duplicatePokemonInFileStillFailsClosed() {
         val path = dir.resolve("d.state")
-        val one = DurableMarketStore(path).also { it.add(offer()) }.let { java.nio.file.Files.readAllLines(path)[1] }
+        val one = DurableMarketStore(path).also { it.add(offer()); it.close() }.let { java.nio.file.Files.readAllLines(path)[1] }
         val other = one.replaceFirst(Regex("^O[|][^|]+"), "O|" + UUID.randomUUID())
         java.nio.file.Files.writeString(path, "ZIANGTS_V2|3\n$one\n$other\n")
         assertThrows(IllegalArgumentException::class.java) { DurableMarketStore(path) }
+    }
+
+    private val key = ProceedsKey("avecoins_wallet", "avecoins:coppercoin")
+    private fun journal() = dir.resolve("j.journal")
+    private fun statePath() = dir.resolve("j.state")
+    private fun lines() = java.nio.file.Files.readAllLines(journal())
+
+    private fun state(s: DurableMarketStore) = s.all().map { it.id } to s.balances(seller)
+    private val seller = UUID.randomUUID()
+
+    @Test fun journalRoundTripAndClose() {
+        val s = DurableMarketStore(statePath())
+        val a = offer(); val b = offer()
+        s.add(a); s.add(b); s.credit(seller, key, 10); s.debit(seller, key, 4); s.remove(a.id)
+        assertEquals(5, lines().size)
+        assertFalse(java.nio.file.Files.exists(statePath()))
+        val expected = state(s)
+        assertEquals(expected, state(DurableMarketStore(statePath())))
+        assertEquals(0, java.nio.file.Files.size(journal()))
+        s.close()
+        assertTrue(java.nio.file.Files.readString(statePath()).startsWith("ZIANGTS_V2|4|"))
+        assertEquals(0, java.nio.file.Files.size(journal()))
+        assertEquals(expected, state(DurableMarketStore(statePath())))
+        assertThrows(IllegalStateException::class.java) { s.credit(seller, key, 1) }
+    }
+
+    private fun crcLine(head: String) = head + "|" + java.util.zip.CRC32().also { it.update(head.toByteArray()) }.value.toString(16) + "\n"
+
+    @Test fun truncatedOrBadLastLineIsDiscardedButMiddleLineFailsClosed() {
+        val s = DurableMarketStore(statePath())
+        s.credit(seller, key, 3); s.credit(seller, key, 4)
+        val good = lines()
+        fun w(text: String) { java.nio.file.Files.deleteIfExists(statePath()); java.nio.file.Files.writeString(journal(), text) }
+        fun bad(l: String) = l.dropLast(1) + (if (l.last() == 'z') 'y' else 'z')
+        w(good.joinToString("") { it + "\n" } + "C|3|" + seller + "|avecoins_wallet|avecoins:cop")
+        assertEquals(7L, DurableMarketStore(statePath()).balance(seller, key))
+        assertEquals(0, java.nio.file.Files.size(journal()))
+        w(good[0] + "\n" + bad(good[1]) + "\n")
+        assertEquals(3L, DurableMarketStore(statePath()).balance(seller, key))
+        w(bad(good[0]) + "\n" + good[1] + "\n")
+        assertThrows(IllegalArgumentException::class.java) { DurableMarketStore(statePath()) }
+    }
+
+    @Test fun crashBetweenSnapshotAndJournalClearDoesNotApplyTwice() {
+        val s = DurableMarketStore(statePath())
+        s.credit(seller, key, 3); s.credit(seller, key, 4)
+        val old = java.nio.file.Files.readString(journal())
+        s.close() /* snapshot con seq 2, diario vacio */
+        val third = crcLine("C|3|$seller|${key.adapter}|${key.currency}|5")
+        java.nio.file.Files.writeString(journal(), old + third) /* lineas 1-2 ya incluidas, la 3 no */
+        assertEquals(12L, DurableMarketStore(statePath()).balance(seller, key))
+    }
+
+    @Test fun journalWriteFailureRollsBackAndBreaksIfTruncateFails() {
+        val s = DurableMarketStore(statePath())
+        s.credit(seller, key, 3)
+        s.faultHook = { if (it == "write") throw java.io.IOException("disk") }
+        assertThrows(java.io.IOException::class.java) { s.credit(seller, key, 4) }
+        assertEquals(3L, s.balance(seller, key))
+        s.faultHook = null
+        s.credit(seller, key, 1)
+        assertEquals(4L, DurableMarketStore(statePath()).balance(seller, key))
+        s.faultHook = { throw java.io.IOException("disk") }
+        assertThrows(java.io.IOException::class.java) { s.credit(seller, key, 4) }
+        s.faultHook = null
+        assertEquals(4L, s.balance(seller, key))
+        assertThrows(IllegalStateException::class.java) { s.credit(seller, key, 1) }
+    }
+
+    @Test fun v3StateMigratesToV4WithEmptyJournal() {
+        val s = DurableMarketStore(statePath())
+        s.add(offer()); s.credit(seller, key, 9); s.close()
+        val v4 = java.nio.file.Files.readString(statePath())
+        java.nio.file.Files.writeString(statePath(), v4.replaceFirst(Regex("^ZIANGTS_V2[|]4[|]\\d+"), "ZIANGTS_V2|3"))
+        val loaded = DurableMarketStore(statePath())
+        assertEquals(1, loaded.size()); assertEquals(9L, loaded.balance(seller, key))
+        assertEquals(v4.replaceFirst(Regex("[|]\\d+\n"), "|0\n"), java.nio.file.Files.readString(statePath()))
+        assertEquals(0, java.nio.file.Files.size(journal()))
+    }
+
+    @Test fun checkpointAt256Lines() {
+        val s = DurableMarketStore(statePath())
+        repeat(255) { s.credit(seller, key, 1) }
+        assertEquals(255, lines().size)
+        assertFalse(java.nio.file.Files.exists(statePath()))
+        s.credit(seller, key, 1)
+        assertEquals(0, java.nio.file.Files.size(journal()))
+        assertTrue(java.nio.file.Files.readString(statePath()).startsWith("ZIANGTS_V2|4|256"))
+        s.credit(seller, key, 1)
+        assertEquals(257L, DurableMarketStore(statePath()).balance(seller, key))
+    }
+
+    @Test fun removeAndCreditTimingWith2000Offers() {
+        val s = DurableMarketStore(statePath())
+        val ids = (1..2000).map { offer().also { o -> s.add(o) }.id }
+        s.close()
+        val j = DurableMarketStore(statePath())
+        val t0 = System.nanoTime()
+        ids.take(200).forEach { j.remove(it); j.credit(seller, key, 1) }
+        println("journal: ${(System.nanoTime() - t0) / 200 / 1000} us per remove+credit")
+        val t1 = System.nanoTime(); j.close()
+        println("full snapshot (cost of each operation before): ${(System.nanoTime() - t1) / 1000} us -> ${(System.nanoTime() - t1) / 1000 * 2} us per remove+credit")
     }
 }
