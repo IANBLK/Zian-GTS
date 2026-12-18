@@ -146,6 +146,7 @@ object ZianGtsV2Runtime {
         blockedReason = "V2 runtime stopped"
         ownerServer = null
         if (current != null) {
+            try { current.market.close() } catch (error: Exception) { ZianGts.LOGGER.error("Zian GTS V2 market close failed", error) }
             val closeFailure = closeRuntimeResources(current.history, current.journal)
             if (closeFailure == null) {
                 ZianGts.LOGGER.info("Zian GTS V2 runtime closed cleanly")
