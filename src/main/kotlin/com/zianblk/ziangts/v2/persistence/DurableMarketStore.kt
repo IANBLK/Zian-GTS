@@ -18,7 +18,7 @@ import java.util.zip.CRC32
  * Mutations append one CRC-protected line to `<name>.journal` (fsync before returning); the full
  * snapshot is rewritten only at checkpoints (load, every [CHECKPOINT_LINES] lines, close).
  */
-class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, AutoCloseable {
+class DurableMarketStore(private val path: Path, private val readOnly: Boolean = false) : OfferBook, ProceedsStore, AutoCloseable {
     private val offers = linkedMapOf<OfferId, TradeOffer>()
     private val proceeds = linkedMapOf<Pair<UUID, ProceedsKey>, Long>()
 
@@ -32,11 +32,13 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
     private var journalLines = 0
     private var broken: Exception? = null
     private var closed = false
+    private var checkpointAt = CHECKPOINT_LINES
 
     /* Gancho de pruebas: se llama con "write" o "truncate" antes de la operacion real y puede lanzar. */
     internal var faultHook: ((String) -> Unit)? = null
 
-    init { load() }
+    /* Un fallo al cargar no debe dejar el canal (y su bloqueo) abierto. */
+    init { try { load() } catch (e: Throwable) { try { journal?.close() } catch (_: Exception) {}; journal = null; throw e } }
 
     override fun find(id: OfferId) = offers[id]
     override fun containsPokemon(pokemonId: UUID) = offers.values.any { it.pokemon.pokemonId == pokemonId }
@@ -90,12 +92,13 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
 
     private fun checkWritable() {
         if (closed) throw IllegalStateException("market store is closed")
+        if (readOnly) throw IllegalStateException("market store is read-only")
         broken?.let { throw IllegalStateException("market journal is broken; restart the server", it) }
     }
 
     private fun persistOrRollback(kind: String, body: String, rollback: () -> Unit) {
         try { append(kind, body) } catch (e: Exception) { rollback(); throw e }
-        if (journalLines >= CHECKPOINT_LINES) tryCheckpoint()
+        if (journalLines >= checkpointAt) tryCheckpoint()
     }
 
     private fun crcHex(text: String) = CRC32().also { it.update(text.toByteArray(Charsets.UTF_8)) }.value.toString(16)
@@ -105,6 +108,8 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
         Files.createDirectories(journalPath.toAbsolutePath().parent)
         val existed = Files.exists(journalPath)
         val ch = Files.channel(journalPath, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE)
+        val lock = try { ch.tryLock() } catch (_: java.nio.channels.OverlappingFileLockException) { null } catch (e: Exception) { ch.close(); throw e }
+        if (lock == null) { ch.close(); throw IllegalStateException("market journal $journalPath is already open by another store") }
         if (!existed && !System.getProperty("os.name", "").lowercase().startsWith("windows")) {
             Files.channel(journalPath.toAbsolutePath().parent, StandardOpenOption.READ).use { it.force(true) }
         }
@@ -112,17 +117,19 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
         return ch
     }
 
+    private fun fail(e: Exception): Exception { broken = e; return e }
+
     private fun append(kind: String, body: String) {
         val next = seq + 1
         val head = "$kind|$next|$body"
         val bytes = "$head|${crcHex(head)}\n".toByteArray(Charsets.UTF_8)
         val ch = openJournal()
+        if (ch.size() != journalPos) throw fail(IllegalStateException("market journal size ${ch.size()} differs from expected $journalPos"))
         try {
             faultHook?.invoke("write")
             val b = ByteBuffer.wrap(bytes)
             var at = journalPos
             while (b.hasRemaining()) at += ch.write(b, at)
-            ch.force(false)
         } catch (e: Exception) {
             try {
                 faultHook?.invoke("truncate")
@@ -130,10 +137,12 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
                 ch.force(false)
             } catch (t: Exception) {
                 e.addSuppressed(t)
-                broken = e
+                fail(e)
             }
             throw e
         }
+        /* Un force fallido deja el estado del disco incierto: no se sigue escribiendo detras. */
+        try { faultHook?.invoke("force"); ch.force(false) } catch (e: Exception) { throw fail(e) }
         seq = next
         journalPos += bytes.size
         journalLines++
@@ -144,18 +153,23 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
         persist()
         val ch = openJournal()
         ch.truncate(0)
-        ch.force(false)
         journalPos = 0
         journalLines = 0
+        checkpointAt = CHECKPOINT_LINES
+        try { faultHook?.invoke("checkpoint-force"); ch.force(false) } catch (e: Exception) { throw fail(e) }
     }
 
     private fun tryCheckpoint() {
-        try { checkpoint() } catch (e: Exception) { LOG.error("GTS market checkpoint failed; the journal keeps every operation", e) }
+        try { checkpoint() } catch (e: Exception) {
+            /* Reintenta como mucho cada CHECKPOINT_LINES lineas mas; el diario conserva todo. */
+            checkpointAt = journalLines + CHECKPOINT_LINES
+            LOG.error("GTS market checkpoint failed; the journal keeps every operation (next try at {} lines)", checkpointAt, e)
+        }
     }
 
     override fun close() {
         if (closed) return
-        if (broken == null && journalLines > 0) tryCheckpoint()
+        if (!readOnly && broken == null && journalLines > 0) tryCheckpoint()
         closed = true
         try { journal?.close() } catch (e: Exception) { LOG.error("GTS market journal close failed", e) }
         journal = null
@@ -223,6 +237,7 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
     }
 
     private fun load() {
+        if (!readOnly) openJournal()
         var snapV4 = false
         val hasState = Files.exists(path)
         if (hasState) {
@@ -261,19 +276,17 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
         }
         val snapSeq = seq
         var validLen = 0L
-        var discarded = false
         var count = 0
-        if (Files.exists(journalPath)) {
-            val text = String(Files.readAllBytes(journalPath), Charsets.UTF_8)
-            val parts = text.split("\n")
+        val raw = readJournalBytes()
+        run {
+            val parts = String(raw, Charsets.UTF_8).split("\n")
             val complete = parts.dropLast(1)
-            discarded = parts.last().isNotEmpty()
+            val tail = parts.last().isNotEmpty()
             var prev = 0L
             complete.forEachIndexed { i, line ->
                 val cut = line.lastIndexOf('|')
                 if (cut < 0 || crcHex(line.substring(0, cut)) != line.substring(cut + 1)) {
-                    require(i == complete.size - 1 && !discarded) { "corrupt GTS market journal line ${i + 1}" }
-                    discarded = true
+                    require(i == complete.size - 1 && !tail) { "corrupt GTS market journal line ${i + 1}" }
                     return@forEachIndexed
                 }
                 val p = line.substring(0, cut).split("|")
@@ -282,21 +295,41 @@ class DurableMarketStore(private val path: Path) : OfferBook, ProceedsStore, Aut
                 prev = n
                 validLen += line.toByteArray(Charsets.UTF_8).size + 1
                 count++
-                if (n > snapSeq) { applyJournal(p); seq = n }
+                if (n > snapSeq) {
+                    require(n == seq + 1) { "GTS market journal has a gap before sequence $n" }
+                    applyJournal(p); seq = n
+                }
             }
         }
+        val discarded = raw.size - validLen
+        if (discarded > 0) LOG.warn("GTS market journal: discarded {} unconfirmed trailing byte(s)", discarded)
         journalPos = validLen
         journalLines = count
-        if (hasState && !snapV4 || count > 0 || discarded) {
+        if (readOnly) return
+        if (!snapV4 || count > 0 || discarded > 0) {
             try { checkpoint() } catch (e: Exception) {
-                LOG.error("GTS market checkpoint at load failed; the journal keeps every operation", e)
-                if (discarded) try {
+                LOG.error("GTS market checkpoint at load failed", e)
+                if (!snapV4) broken = e /* un jar viejo ignoraria el diario: falla cerrado */
+                else if (discarded > 0 && broken == null) try {
                     faultHook?.invoke("truncate")
                     openJournal().also { it.truncate(validLen); it.force(false) }
                 } catch (t: Exception) { e.addSuppressed(t); broken = e }
             }
         }
     }
+
+    private fun readJournalBytes(): ByteArray {
+        if (readOnly) return if (Files.exists(journalPath)) Files.readAllBytes(journalPath) else ByteArray(0)
+        val ch = openJournal()
+        val b = ByteBuffer.allocate(Math.toIntExact(ch.size()))
+        var at = 0L
+        while (b.hasRemaining()) { val r = ch.read(b, at); if (r < 0) break; at += r }
+        return b.array().copyOf(b.position())
+    }
+
+    /* Solo pruebas: lo que hay en el diario ahora, y soltar el canal sin punto de control (simula una caida). */
+    internal fun journalTextForTest() = String(readJournalBytes(), Charsets.UTF_8)
+    internal fun abandonForTest() { closed = true; journal?.close(); journal = null }
 
     private fun applyJournal(p: List<String>) {
         when (p[0]) {
