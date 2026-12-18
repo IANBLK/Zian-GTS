@@ -57,12 +57,14 @@ object ZianGtsV2Runtime {
         val root = server.getWorldPath(LevelResource.ROOT).resolve("ziangts-v2")
         var journal: DurableTradeJournal? = null
         var history: DurableHistoryStore? = null
+        var openedMarket: DurableMarketStore? = null
         try {
             // Keep the server running, but do not expose a market on an uninspected wallet version.
             val avecoinsVersion = AvecoinsWallet.verifyContract()
             val settings = GtsSettings.load(settingsPath())
             currentSettings = settings
             val market = DurableMarketStore(root.resolve("market-v2.state"))
+            openedMarket = market
             journal = DurableTradeJournal(root.resolve("transactions-v2.wal"))
             journal.ownerName={id -> server.profileCache?.get(id)?.map{it.name}?.orElse("JUGADOR") ?: "JUGADOR"}
             if (journal.blocksTrading()) {
@@ -82,6 +84,7 @@ object ZianGtsV2Runtime {
                     journal.unresolved().size
                 )
                 dumpWalEvidence(root.resolve("recovery"), journal)
+                closeMarketQuietly(market)
                 return
             }
             val pokemon = CobblemonPokemonPort(server)
@@ -114,6 +117,7 @@ object ZianGtsV2Runtime {
             ZianGts.LOGGER.info("Zian GTS V2 runtime ready at {} with AVECOINS {}", root, avecoinsVersion)
         } catch (error: Exception) {
             context = null
+            openedMarket?.let { closeMarketQuietly(it) }
             try { ledger?.close() } catch (closeError: Exception) { error.addSuppressed(closeError) }
             ledger = null
             // Preserve an opened journal for recovery visibility and to retain single ownership
@@ -136,6 +140,10 @@ object ZianGtsV2Runtime {
         }
     }
 
+    private fun closeMarketQuietly(market: DurableMarketStore) {
+        try { market.close() } catch (error: Exception) { ZianGts.LOGGER.error("Zian GTS V2 market close failed", error) }
+    }
+
     @Synchronized
     fun stop(server: MinecraftServer) {
         check(server.isSameThread) { "Zian GTS V2 runtime must stop on the server thread" }
@@ -146,7 +154,7 @@ object ZianGtsV2Runtime {
         blockedReason = "V2 runtime stopped"
         ownerServer = null
         if (current != null) {
-            try { current.market.close() } catch (error: Exception) { ZianGts.LOGGER.error("Zian GTS V2 market close failed", error) }
+            closeMarketQuietly(current.market)
             val closeFailure = closeRuntimeResources(current.history, current.journal)
             if (closeFailure == null) {
                 ZianGts.LOGGER.info("Zian GTS V2 runtime closed cleanly")
@@ -174,6 +182,7 @@ object ZianGtsV2Runtime {
         blockedReason = "unresolved transaction journal"
         ZianGts.LOGGER.error("Zian GTS V2 trading blocked at runtime: {} unresolved transaction(s).", current.journal.unresolved().size)
         try { current.history.close() } catch (error: Exception) { ZianGts.LOGGER.error("Zian GTS V2 history close failed after hot quarantine", error) }
+        closeMarketQuietly(current.market)
         dumpWalEvidence(server.getWorldPath(LevelResource.ROOT).resolve("ziangts-v2").resolve("recovery"), current.journal)
         server.playerList.players.forEach { notifyAdmin(it) }
     }
