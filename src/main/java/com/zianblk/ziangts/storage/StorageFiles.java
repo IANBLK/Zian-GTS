@@ -19,7 +19,6 @@ public final class StorageFiles {
   private static final int PAGE = 4096;
   private static final Map<Path, Database> DATABASES = new HashMap<>();
   private static Driver driver;
-  private static URLClassLoader privateDriver;
   private StorageFiles() {}
   record Location(Path world, Path database, String name) {}
 
@@ -62,39 +61,15 @@ public final class StorageFiles {
   static synchronized Connection connect(Path path) throws IOException {
     try {
       if (driver == null) {
-        try {
-          Driver available = (Driver) Class.forName("org.sqlite.JDBC", true, StorageFiles.class.getClassLoader()).getConstructor().newInstance();
-          try (Connection probe = available.connect("jdbc:sqlite::memory:", new Properties()); var s = probe.createStatement(); var r = s.executeQuery("select sqlite_version()")) {
-            r.next(); String[] v = r.getString(1).split("\\.");
-            if (Integer.parseInt(v[0]) > 3 || Integer.parseInt(v[0]) == 3 && (Integer.parseInt(v[1]) > 51 || Integer.parseInt(v[1]) == 51 && Integer.parseInt(v[2]) >= 3)) driver = available;
-          }
-        } catch (ClassNotFoundException missing) { /* Standalone NeoForge uses the private resource. */ }
-        if (driver == null) {
-          Path jar = Files.createTempFile("zian-sqlite-" + MOD + "-", ".jar");
-          try (var source = StorageFiles.class.getResourceAsStream("/META-INF/zian-libraries/sqlite-jdbc.jar")) {
-            if (source == null) throw new IOException("Missing bundled SQLite driver");
-            Files.copy(source, jar, StandardCopyOption.REPLACE_EXISTING);
-          }
-          jar.toFile().deleteOnExit();
-          // Parent sees Minecraft's logging API; the JDBC JAR is never a NeoForge module.
-          privateDriver = new URLClassLoader(new URL[]{jar.toUri().toURL()}, StorageFiles.class.getClassLoader());
-          // An old provided driver must not shadow our compatible private copy.
-          if (classPresent("org.sqlite.JDBC")) {
-            privateDriver.close();
-            privateDriver = new URLClassLoader(new URL[]{jar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
-          }
-          driver = (Driver) Class.forName("org.sqlite.JDBC", true, privateDriver).getConstructor().newInstance();
-        }
+        try { driver = (Driver) Class.forName("com.zianblk.ziancore.sqlite.ZianSqlite").getMethod("driver").invoke(null); }
+        catch (ClassNotFoundException missing) { throw new IOException("Zian Core (ziancore) is missing; SQLite storage unavailable, writes blocked", missing); }
+        catch (java.lang.reflect.InvocationTargetException failed) { if (failed.getCause() instanceof IOException io) throw io; throw failed; }
       }
       Connection connection = driver.connect("jdbc:sqlite:" + path.toAbsolutePath(), new Properties());
       if (connection == null) throw new IOException("SQLite driver rejected the database");
       return connection;
     } catch (IOException error) { throw error; }
     catch (Exception error) { throw new IOException("SQLite driver unavailable; writes blocked", error); }
-  }
-  private static boolean classPresent(String name) {
-    try { Class.forName(name, false, StorageFiles.class.getClassLoader()); return true; }
-    catch (ClassNotFoundException missing) { return false; }
   }
 
   static final class Database implements AutoCloseable {

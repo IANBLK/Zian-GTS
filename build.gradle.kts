@@ -44,6 +44,7 @@ neoForge {
 repositories {
     mavenCentral()
     maven("https://www.cursemaven.com")
+    maven("https://cursemaven.com") { content { includeGroup("curse.maven") } }
     maven("https://maven.neoforged.net/releases")
     maven("https://thedarkcolour.github.io/KotlinForForge/")
     maven("https://maven.impactdev.net/repository/development/")
@@ -58,6 +59,8 @@ dependencies {
     testImplementation("net.luckperms:api:5.4")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly("curse.maven:zian-core-1883399:10400519")
+    runtimeOnly("curse.maven:zian-core-1883399:10400519")
     implementation("thedarkcolour:kotlinforforge-neoforge:${property("kotlin_for_forge_version")}")
     implementation("curse.maven:cobblemon-687131:${property("cobblemon_file_id")}") {
         isTransitive = false
@@ -100,11 +103,4 @@ tasks.jar {
         attributes["Implementation-Title"] = project.property("mod_name")
         attributes["Implementation-Version"] = project.version
     }
-}
-
-// Private resource: the JDBC library is not a second JPMS/JarJar module.
-val sqliteBundled by configurations.creating { isTransitive = false }
-dependencies { add(sqliteBundled.name, "org.xerial:sqlite-jdbc:3.53.4.0") }
-tasks.named<ProcessResources>("processResources") {
- from(sqliteBundled) { into("META-INF/zian-libraries"); rename { "sqlite-jdbc.jar" } }
 }
