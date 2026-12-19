@@ -4,7 +4,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 plugins {
     java
     id("net.neoforged.moddev") version "2.0.107"
-    kotlin("jvm") version "2.2.20"
+    kotlin("jvm") version "2.4.21"
 }
 
 group = property("mod_group_id") as String
@@ -53,7 +53,7 @@ repositories {
 val journalProbeRuntime by configurations.creating
 
 dependencies {
-    add(journalProbeRuntime.name, "org.jetbrains.kotlin:kotlin-stdlib:2.2.20")
+    add(journalProbeRuntime.name, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21")
     add(journalProbeRuntime.name, "com.google.code.gson:gson:2.10.1")
     compileOnly("net.luckperms:api:5.4")
     testImplementation("net.luckperms:api:5.4")
