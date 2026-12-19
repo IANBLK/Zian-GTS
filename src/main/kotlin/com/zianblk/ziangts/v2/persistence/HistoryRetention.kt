@@ -31,7 +31,7 @@ object HistoryRetention {
                     DurableTradeJournal(world.resolve("ziangts-v2/transactions-v2.wal")).use {
                         check(!it.blocksTrading()) { "Unresolved transactions protect all history from cleanup" }
                     }
-                    val market=DurableMarketStore(world.resolve("ziangts-v2/market-v2.state"))
+                    val market=DurableMarketStore(world.resolve("ziangts-v2/market-v2.state"),true) /* solo lectura: no migra ni escribe, no retiene el diario */
                     DurableHistoryStore(path).use { original ->
                         check(original.canCompact()) { "Unknown history fields; cleanup refused" }
                         val temp=path.parent.resolve("history-rebuild-${UUID.randomUUID()}.tmp")

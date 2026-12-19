@@ -79,4 +79,25 @@ class SQLiteGtsTest {
         DurableHistoryStore(world.resolve("ziangts-v2/history-v2.wal")).use { assertEquals(listOf(old),it.all()) }
         assertEquals(10,DurableMarketStore(world.resolve("ziangts-v2/market-v2.state")).balance(seller,ProceedsKey("avecoins_wallet","avecoins:coppercoin")))
     }
+    @Test fun `market journal works over SQLite storage including crash without close and checkpoint`() {
+        migrate(emptyList())
+        val path=world.resolve("ziangts-v2/market-v2.state");val key=ProceedsKey("avecoins_wallet","avecoins:coppercoin");val seller=UUID.randomUUID()
+        val offer=TradeOffer(OfferId(UUID.randomUUID()),OfferOwner(seller,"S"),PaymentSpec(key.adapter,key.currency,8),
+            PokemonEnvelope(UUID.randomUUID(),"cobblemon:gimmighoul",17,true,false,gender="MALE",nature="cobblemon:timid",
+                ability="cobblemon:levitate",ivs=listOf(1,2,3,4,5,6),moves=listOf("a","b"),serialized="{x:1}",legendary=false),
+            Instant.parse("2026-09-22T16:00:00Z"),Instant.parse("2026-09-24T16:00:00Z"))
+        val first=DurableMarketStore(path)
+        first.add(offer);first.credit(seller,key,5)
+        assertThrows(IllegalStateException::class.java){DurableMarketStore(path)}
+        StorageFiles.closeAll() /* caida sin close(): nada de checkpoint */
+        val second=DurableMarketStore(path)
+        assertEquals(offer,second.find(offer.id));assertEquals(5L,second.balance(seller,key))
+        repeat(256){second.credit(seller,key,1)}
+        assertTrue(StorageFiles.readString(path).startsWith("ZIANGTS_V2|4|"))
+        second.credit(seller,key,1)
+        second.close();StorageFiles.closeAll()
+        val third=DurableMarketStore(path)
+        assertEquals(262L,third.balance(seller,key));assertEquals(offer,third.find(offer.id))
+        third.close()
+    }
 }
