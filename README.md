@@ -12,7 +12,7 @@ AVECOINS wallets are supported by contract (compatible by contract check with 2.
 
 Journals, reservations and receipts protect concurrent purchases and retain interrupted-operation evidence. History maintenance preserves unresolved transactions and unclaimed proceeds.
 
-Install on client and server with Minecraft 1.21.1, Java 21, NeoForge 21.1.x, Cobblemon 1.8.4 and Kotlin for Forge 5.10 or compatible newer 5.x. Open with /ZianGTS. Back up the world before upgrades or maintenance.
+Install on client and server with Minecraft 1.21.1, Java 21, NeoForge 21.1.x, Cobblemon 1.8.4 and Kotlin for Forge 5.10 or compatible newer 5.x, and [Zian Core](https://www.curseforge.com/minecraft/mc-mods/zian-core) (required). Open with /ZianGTS. Back up the world before upgrades or maintenance.
 
 ## Español
 
