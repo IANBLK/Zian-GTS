@@ -1,0 +1,62 @@
+{
+  "name": "Zian GTS",
+  "projectId": 1709651,
+  "version": "1.1.0",
+  "jar": "zian-gts-1.1.0.jar",
+  "sha256": "460d1f09e4a16bd5def336c6e2d8ee57296bb36e47a50b6f8dd2f4d2a90b8d61",
+  "dependencies": {
+    "ziangts": [
+      {
+        "modId": "minecraft",
+        "type": "required",
+        "versionRange": "[1.21.1]",
+        "ordering": "NONE",
+        "side": "BOTH"
+      },
+      {
+        "modId": "neoforge",
+        "type": "required",
+        "versionRange": "[21.1.228,)",
+        "ordering": "NONE",
+        "side": "BOTH"
+      },
+      {
+        "modId": "cobblemon",
+        "type": "required",
+        "versionRange": "[1.8.2,1.9)",
+        "ordering": "AFTER",
+        "side": "BOTH"
+      },
+      {
+        "modId": "avecoins",
+        "type": "optional",
+        "versionRange": "[0,)",
+        "ordering": "AFTER",
+        "side": "BOTH"
+      },
+      {
+        "modId": "luckperms",
+        "type": "optional",
+        "versionRange": "[0,)",
+        "ordering": "AFTER",
+        "side": "SERVER"
+      },
+      {
+        "modId": "kotlinforforge",
+        "type": "required",
+        "versionRange": "[5.10,6)",
+        "ordering": "AFTER",
+        "side": "BOTH"
+      },
+      {
+        "modId": "ziancore",
+        "type": "required",
+        "versionRange": "[1.0.0,)",
+        "ordering": "NONE",
+        "side": "BOTH"
+      }
+    ]
+  },
+  "license": "MIT",
+  "uploaded": false
+}
