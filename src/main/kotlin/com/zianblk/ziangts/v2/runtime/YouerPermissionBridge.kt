@@ -17,8 +17,9 @@ import com.zianblk.ziangts.ZianGts
 object YouerPermissionBridge {
     private const val ROOT_PERMISSION = "minecraft.command.ziangts"
 
-    fun registerPlayerAccess(){register("minecraft.command.ziangts");register("minecraft.command.gts")}
-    private fun register(rootPermission:String) {
+    fun registerPlayerAccess(){register("minecraft.command.ziangts");register("minecraft.command.gts");register(ADMIN_STORAGE,"OP","Allows /zianstorage administration")}
+    internal const val ADMIN_STORAGE = "ziangts.admin.storage"
+    private fun register(rootPermission:String,default:String="TRUE",description:String="Allows players to open the Zian GTS market") {
         try {
             val bukkitClass = Class.forName("org.bukkit.Bukkit")
             val pluginManager = bukkitClass.getMethod("getPluginManager").invoke(null) ?: return
@@ -33,17 +34,17 @@ object YouerPermissionBridge {
 
             val permissionClass = Class.forName("org.bukkit.permissions.Permission")
             val permissionDefaultClass = Class.forName("org.bukkit.permissions.PermissionDefault")
-            val defaultTrue = permissionDefaultClass.getField("TRUE").get(null)
+            val defaultTrue = permissionDefaultClass.getField(default).get(null)
             val permission = permissionClass
                 .getConstructor(String::class.java, String::class.java, permissionDefaultClass)
                 .newInstance(
                     rootPermission,
-                    "Allows players to open the Zian GTS market",
+                    description,
                     defaultTrue
                 )
 
             pluginManagerClass.getMethod("addPermission", permissionClass).invoke(pluginManager, permission)
-            ZianGts.LOGGER.info("Registered Youer/Bukkit permission {} with default TRUE", rootPermission)
+            ZianGts.LOGGER.info("Registered Youer/Bukkit permission {} with default {}", rootPermission, default)
         } catch (_: ClassNotFoundException) {
             // Pure NeoForge: Bukkit is not present, so no bridge is necessary.
         } catch (error: Throwable) {
