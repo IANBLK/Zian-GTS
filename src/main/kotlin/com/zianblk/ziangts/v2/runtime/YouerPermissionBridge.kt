@@ -17,7 +17,7 @@ import com.zianblk.ziangts.ZianGts
 object YouerPermissionBridge {
     private const val ROOT_PERMISSION = "minecraft.command.ziangts"
 
-    fun registerPlayerAccess(){register("minecraft.command.ziangts");register("minecraft.command.gts");register(ADMIN_STORAGE,"OP","Allows /zianstorage administration")}
+    fun registerPlayerAccess(){register("minecraft.command.ziangts");register("minecraft.command.gts");register("minecraft.command.zianstorage",description="Allows dispatch to /zianstorage; each mod branch checks its own permission")}
     internal const val ADMIN_STORAGE = "ziangts.admin.storage"
     private fun register(rootPermission:String,default:String="TRUE",description:String="Allows players to open the Zian GTS market") {
         try {
