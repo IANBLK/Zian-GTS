@@ -31,7 +31,9 @@ object GtsPermissions {
     fun allows(player: ServerPlayer, action: String, defaultAllowed: Boolean = true): Boolean {
         val nodes = if (action == "use") listOf("use") else listOf("use", action)
         return evaluate(defaultAllowed, nodes) { node ->
-            when (LuckPermsLookup.lookup(player, node)) {
+            /* admin nodes: wildcards never grant them, only the exact assigned node */
+            val admin = node.startsWith(PREFIX + "admin")
+            when (if (admin) LuckPermsLookup.lookupExact(player, node) else LuckPermsLookup.lookup(player, node)) {
                 LuckPermsLookup.Decision.TRUE -> Decision.TRUE
                 LuckPermsLookup.Decision.FALSE -> Decision.FALSE
                 LuckPermsLookup.Decision.ABSENT, LuckPermsLookup.Decision.UNDEFINED -> Decision.UNDEFINED

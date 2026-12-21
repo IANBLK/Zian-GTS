@@ -29,7 +29,7 @@ public final class StorageHooks {
     try{StorageFiles.closeAll();}catch(Exception error){org.slf4j.LoggerFactory.getLogger("ZianStorage").error("SQLite close failed",error);}
   }
   @SubscribeEvent public static void commands(RegisterCommandsEvent event) {
-    var command=Commands.literal(StorageFiles.MOD).requires(source->com.zianblk.ziangts.v2.runtime.GtsPermissions.INSTANCE.allows(source,"admin.storage",true));
+    var command=Commands.literal(StorageFiles.MOD).requires(source->source.getPlayer()==null?source.hasPermission(3):com.zianblk.ziangts.v2.runtime.GtsPermissions.INSTANCE.allows(source.getPlayer(),"admin.storage",source.getServer().getProfilePermissions(source.getPlayer().getGameProfile())>=3));
     command.then(Commands.literal("status").executes(c->{try{String status=StorageFiles.status(c.getSource().getServer().getWorldPath(LevelResource.ROOT));c.getSource().sendSuccess(()->Component.literal(status),false);return 1;}catch(Exception error){c.getSource().sendFailure(error.getMessage()==null?Component.translatableWithFallback("ziangts.storage.unavailable","Storage unavailable"):Component.literal(error.getMessage()));return 0;}}));
     command.then(Commands.literal("retention").then(Commands.argument("historyDays",IntegerArgumentType.integer(7,3650)).then(Commands.argument("inactiveDays",IntegerArgumentType.integer(1,3650)).executes(c->{try{
       Path directory=c.getSource().getServer().getWorldPath(LevelResource.ROOT).resolve("zian-storage");
@@ -42,6 +42,6 @@ public final class StorageHooks {
       try{try(var writer=Files.newBufferedWriter(temporary)){properties.store(writer,"Zian retention; pending receipts and progression are protected");}try(var channel=FileChannel.open(temporary,StandardOpenOption.WRITE)){channel.force(true);}Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}finally{Files.deleteIfExists(temporary);}
       c.getSource().sendSuccess(()->Component.translatableWithFallback("ziangts.storage.retention_saved","Retención guardada para %s. La limpieza se ejecuta con el servidor detenido y respaldo.",StorageFiles.MOD),false);return 1;
     }catch(Exception error){c.getSource().sendFailure(error.getMessage()==null?Component.translatableWithFallback("ziangts.storage.config_failed","Storage configuration failed"):Component.literal(error.getMessage()));return 0;}}))));
-    event.getDispatcher().register(Commands.literal("zianstorage").requires(source->source.getPlayer()==null?source.hasPermission(3):com.zianblk.ziangts.v2.runtime.GtsPermissions.INSTANCE.allows(source.getPlayer(),"admin.storage",source.getPlayer().hasPermissions(3))).then(command));
+    event.getDispatcher().register(Commands.literal("zianstorage").requires(source->{var node=event.getDispatcher().getRoot().getChild("zianstorage");return node!=null&&node.getChildren().stream().anyMatch(child->child.canUse(source));}).then(command));
   }
 }
