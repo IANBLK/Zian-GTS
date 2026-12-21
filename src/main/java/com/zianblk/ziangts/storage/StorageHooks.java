@@ -29,7 +29,7 @@ public final class StorageHooks {
     try{StorageFiles.closeAll();}catch(Exception error){org.slf4j.LoggerFactory.getLogger("ZianStorage").error("SQLite close failed",error);}
   }
   @SubscribeEvent public static void commands(RegisterCommandsEvent event) {
-    var command=Commands.literal(StorageFiles.MOD).requires(source->com.zianblk.ziangts.v2.runtime.GtsPermissions.INSTANCE.allows(source,"admin.storage",true));
+    var command=Commands.literal(StorageFiles.MOD).requires(source->source.getPlayer()==null?source.hasPermission(3):com.zianblk.ziangts.v2.runtime.GtsPermissions.INSTANCE.allows(source.getPlayer(),"admin.storage",source.hasPermission(3)));
     command.then(Commands.literal("status").executes(c->{try{String status=StorageFiles.status(c.getSource().getServer().getWorldPath(LevelResource.ROOT));c.getSource().sendSuccess(()->Component.literal(status),false);return 1;}catch(Exception error){c.getSource().sendFailure(error.getMessage()==null?Component.translatableWithFallback("ziangts.storage.unavailable","Storage unavailable"):Component.literal(error.getMessage()));return 0;}}));
     command.then(Commands.literal("retention").then(Commands.argument("historyDays",IntegerArgumentType.integer(7,3650)).then(Commands.argument("inactiveDays",IntegerArgumentType.integer(1,3650)).executes(c->{try{
       Path directory=c.getSource().getServer().getWorldPath(LevelResource.ROOT).resolve("zian-storage");
