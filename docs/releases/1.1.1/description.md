@@ -1,24 +1,47 @@
 # Zian GTS
 
-**Requires Zian Core** (`ziancore`) on client and server. / **Requiere Zian Core** en cliente y servidor.
+A safe Pokémon market (GTS) for Cobblemon servers. / Mercado de Pokémon (GTS) seguro para servidores Cobblemon.
 
-**Language notice:** The current in-game interface, preset dialogues and administrator messages are primarily Spanish. English localization is incomplete. The English guide explains the controls and includes their Spanish button names. Changing Minecraft to English does not translate administrator-written NPC names, dialogues or configuration text.
+## 📖 Guide / Guía
 
-[English user and administrator guide](https://github.com/IANBLK/Zian-GTS/blob/main/docs/GUIDE.md) · [Guía en español](https://github.com/IANBLK/Zian-GTS/blob/main/docs/GUIA_ES.md)
+**Full guide with installation, commands, permissions and configuration:** [English](https://ianblk.github.io/Zian-Docs/en/gts/) · [Español](https://ianblk.github.io/Zian-Docs/gts/)
 
-List Pokémon from your party, browse offers, purchase Pokémon, withdraw listings and claim sale proceeds in a native interface.
+All Zian mods: [ianblk.github.io/Zian-Docs/en](https://ianblk.github.io/Zian-Docs/en/) · [ianblk.github.io/Zian-Docs](https://ianblk.github.io/Zian-Docs/)
 
-Pokémon cards provide models and useful hover details. Filters, sorting, pagination and responsive layouts keep market and publishing controls aligned at GUI scales 3 and 4.
+## What it does
 
-AVECOINS 2.3/2.4/2.5 wallets are supported. Trading is unavailable without a supported wallet rather than silently changing balances. LuckPerms is optional for permissions.
+- Players **list Pokémon from their party**, browse offers, **buy with a confirmation step**, withdraw their own listings and **collect their sales**, all from a native interface (`/ZianGTS` or `/gts`).
+- Pokémon cards show the model and details on hover. Filters, sorting and pages keep the screens tidy at GUI scales 3 and 4.
+- Payments use **AVECOINS** coins and tickets. Without a supported wallet the market stays closed instead of touching balances.
+- Every purchase goes through an **operations journal**: if the server crashes mid-operation, the market locks and an administrator reviews it before reopening. Unresolved operations and unclaimed sales are never lost.
+- Market limits (offers per player, expiry, prices) are changed **in game**. Optional SQLite storage through Zian Core.
+- Permissions work with **LuckPerms** (optional) and on **Youer** servers.
 
-Journals, reservations and receipts protect concurrent purchases and retain interrupted-operation evidence. History maintenance preserves unresolved transactions and unclaimed proceeds.
+## Requirements
 
-Install on client and server with Minecraft 1.21.1, Java 21, NeoForge 21.1.x, Cobblemon 1.8.2 and Kotlin for Forge 5.10 or compatible newer 5.x. Open with /ZianGTS. Back up the world before upgrades or maintenance.
+Install on **client and server**:
+
+| | Version |
+|---|---|
+| Minecraft | 1.21.1 |
+| NeoForge | 21.1.268 (21.1.228 or newer) |
+| Java | 21 |
+| Cobblemon | 1.8.4 (1.8.x) |
+| Kotlin for Forge | 5.13 (5.10 or newer 5.x) |
+| **Zian Core** | 1.0.0 or newer (required) |
+| AVECOINS | 3.0 (needed in practice: without it the market does not open) |
+| LuckPerms | optional, server only |
+
+**Language notice:** most in-game texts are written in Spanish first; English translations exist, but texts written by the administrator are never translated. The web guide explains every screen in both languages.
 
 ## Español
 
-Publique Pokémon, consulte ofertas, compre, retire anuncios y reclame ganancias con AVECOINS 2.3/2.4/2.5. La interfaz adapta tarjetas y botones a ×3 y ×4. Los recibos conservan operaciones pendientes y ganancias sin reclamar.
+- Los jugadores **publican Pokémon de su equipo**, consultan ofertas, **compran con confirmación**, retiran sus anuncios y **cobran sus ventas** desde una interfaz nativa (`/ZianGTS` o `/gts`).
+- Pagos con monedas y tickets de **AVECOINS**. Sin un monedero compatible el mercado no abre, en vez de tocar saldos.
+- Cada compra pasa por un **diario de operaciones**: si el servidor se cae a mitad, el mercado se bloquea hasta que un administrador lo revisa. No se pierden operaciones ni ganancias sin cobrar.
+- Los límites del mercado se cambian **en el juego**. Almacenamiento SQLite opcional con Zian Core. Permisos con **LuckPerms** (opcional) y en servidores **Youer**.
+- Requisitos: Minecraft 1.21.1, NeoForge 21.1.268, Java 21, Cobblemon 1.8.4, Kotlin for Forge 5.13, **Zian Core** y AVECOINS 3.0, en cliente y servidor.
+- **Guía completa:** [ianblk.github.io/Zian-Docs/gts](https://ianblk.github.io/Zian-Docs/gts/)
 
 ## Latest update — 1.1.1
 
